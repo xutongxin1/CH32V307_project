@@ -18,21 +18,15 @@
 */
 
 #include "debug.h"
+#include "main.h"
 
 
 /* Global typedef */
 
 /* Global define */
-#define ENCODER_LINES_PER_REV      15
-#define ENCODER_COUNTS_PER_REV     (ENCODER_LINES_PER_REV * 4)
-#define ENCODER_TIMER_PERIOD       0xFFFF
-#define ENCODER_TIMER_HALF_PERIOD  0x8000
-#define ENCODER_IC_FILTER          10
-#define ENCODER_SAMPLE_MS          20
 
 /* Global Variable */
 static volatile int32_t s_encoder_count_base = 0;
-static int encoder_in = 0;
 void TIM3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 
 static void Encoder_ConfigPinRemap(void)
@@ -41,7 +35,7 @@ static void Encoder_ConfigPinRemap(void)
 
     pcfr1 &= (uint32_t)~(AFIO_PCFR1_TIM3_REMAP | AFIO_PCFR1_SWJ_CFG);
     pcfr1 |= AFIO_PCFR1_TIM3_REMAP_PARTIALREMAP | AFIO_PCFR1_SWJ_CFG_JTAGDISABLE;
-    AFIO->PCFR1 = pcfr1;    AFIO->PCFR1 = pcfr1;
+    AFIO->PCFR1 = pcfr1;
 }
 
 /*********************************************************************
@@ -189,10 +183,12 @@ int main(void)
     RCC_APB2PeriphClockCmd (RCC_APB2Periph_GPIOB , ENABLE);
 
     GPIO_InitStructure.GPIO_Pin = GPIO_Pin_3;
-    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IN_FLOATING;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
     GPIO_Init (GPIOB, &GPIO_InitStructure);
-    int key = 0;
+    int new_key = 0;
+    int old_key = 0;
+    GearState gear_state = gear1;
 	while(1)
     {
         count = Encoder_GetCount();
@@ -205,7 +201,17 @@ int main(void)
 
             last_count = count;
         }
-        key = GPIO_ReadInputDataBit(GPIOB,GPIO_Pin_3);
+        new_key = GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3);
+        if((old_key == 0) && (new_key == 1))
+        {
+            Delay_Ms(KEY_DEBOUNCE_MS);
+            if(GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3) == 1)
+            {
+                gear_state = (GearState)((gear_state + 1) % gear_num);
+                printf("gear:%d\r\n", gear_state + 1);
+            }
+        }
+        old_key = new_key;
         Delay_Ms(ENCODER_SAMPLE_MS);
 	}
 }

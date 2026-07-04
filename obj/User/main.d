@@ -26,7 +26,8 @@ User/main.o: ../User/main.c c:/GitProject/CH32V307_project/Debug/debug.h \
  c:/GitProject/CH32V307_project/Peripheral/inc/ch32v30x_usart.h \
  c:/GitProject/CH32V307_project/Peripheral/inc/ch32v30x_wwdg.h \
  c:/GitProject/CH32V307_project/User/ch32v30x_it.h \
- c:/GitProject/CH32V307_project/Peripheral/inc/ch32v30x_misc.h
+ c:/GitProject/CH32V307_project/Peripheral/inc/ch32v30x_misc.h \
+ ../User/main.h
 
 c:/GitProject/CH32V307_project/Debug/debug.h:
 
@@ -85,3 +86,5 @@ c:/GitProject/CH32V307_project/Peripheral/inc/ch32v30x_wwdg.h:
 c:/GitProject/CH32V307_project/User/ch32v30x_it.h:
 
 c:/GitProject/CH32V307_project/Peripheral/inc/ch32v30x_misc.h:
+
+../User/main.h:
