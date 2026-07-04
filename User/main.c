@@ -40,8 +40,8 @@ static void Encoder_ConfigPinRemap(void)
     uint32_t pcfr1 = AFIO->PCFR1;
 
     pcfr1 &= (uint32_t)~(AFIO_PCFR1_TIM3_REMAP | AFIO_PCFR1_SWJ_CFG);
-    pcfr1 |= AFIO_PCFR1_TIM3_REMAP_PARTIALREMAP | AFIO_PCFR1_SWJ_CFG_NOJNTRST;
-    AFIO->PCFR1 = pcfr1;
+    pcfr1 |= AFIO_PCFR1_TIM3_REMAP_PARTIALREMAP | AFIO_PCFR1_SWJ_CFG_JTAGDISABLE;
+    AFIO->PCFR1 = pcfr1;    AFIO->PCFR1 = pcfr1;
 }
 
 /*********************************************************************
@@ -185,7 +185,14 @@ int main(void)
 
     Encoder_TIM3_PB4PB5_Init();
     //ÐýÅ¥°´Å¥
-    
+    GPIO_InitTypeDef GPIO_InitStructure = {0};
+    RCC_APB2PeriphClockCmd (RCC_APB2Periph_GPIOB , ENABLE);
+
+    GPIO_InitStructure.GPIO_Pin = GPIO_Pin_3;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_Init (GPIOB, &GPIO_InitStructure);
+    int key = 0;
 	while(1)
     {
         count = Encoder_GetCount();
@@ -198,7 +205,7 @@ int main(void)
 
             last_count = count;
         }
-
+        key = GPIO_ReadInputDataBit(GPIOB,GPIO_Pin_3);
         Delay_Ms(ENCODER_SAMPLE_MS);
 	}
 }
