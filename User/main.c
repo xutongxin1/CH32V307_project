@@ -19,17 +19,44 @@
 
 #include "debug.h"
 #include "main.h"
-
+#include "TJCScreen.h"
+#include "load_meter.h"
 
 /* Global typedef */
 
 /* Global define */
+#define DAC_OUT_MAX 99999U
 
 /* Global Variable */
 static volatile int32_t s_encoder_count_base = 0;
+static const uint32_t s_dac_digit_step[gear_num] = {
+    1U,
+    10U,
+    100U,
+    1000U,
+    10000U
+};
+
 void TIM3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 
-static void Encoder_ConfigPinRemap(void)
+static uint32_t DacOut_ApplyEncoderDelta(uint32_t dac_out, int32_t count_delta, GearState gear_state)
+{
+    int64_t next_value = (int64_t)dac_out + (int64_t)count_delta * (int64_t)s_dac_digit_step[gear_state];
+
+    if(next_value < 0)
+    {
+        return 0;
+    }
+
+    if(next_value > DAC_OUT_MAX)
+    {
+        return DAC_OUT_MAX;
+    }
+
+    return (uint32_t)next_value;
+}
+
+void Encoder_ConfigPinRemap(void)
 {
     uint32_t pcfr1 = AFIO->PCFR1;
 
@@ -166,19 +193,20 @@ int32_t Encoder_GetCount(void)
 int main(void)
 {
     int32_t count;
-    int32_t last_count = 0x7FFFFFFF;
+    int32_t last_count;
+    Knob_state knob_state = open;
+    LoadMeterData load_meter = {0};
 	// USART_Printf_Init(115200);
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
 	Delay_Init();
 	SDI_Printf_Enable();
 	printf("SystemClk:%d\r\n",SystemCoreClock);
-	// printf( "ChipID:%08x\r\n", DBGMCU_GetCHIPID() );
-	// printf("PB4/PB5 incremental encoder test\r\n");
-    // printf("Counts per revolution:%d\r\n", ENCODER_COUNTS_PER_REV);
 
     Encoder_TIM3_PB4PB5_Init();
-    //ÐýÅ¥°´Å¥
+    LoadMeter_Init();
+    last_count = Encoder_GetCount();
+    // Button key
     GPIO_InitTypeDef GPIO_InitStructure = {0};
     RCC_APB2PeriphClockCmd (RCC_APB2Periph_GPIOB , ENABLE);
 
@@ -189,15 +217,27 @@ int main(void)
     int new_key = 0;
     int old_key = 0;
     GearState gear_state = gear1;
+    uint32_t dac_out = 0;
+    // TJCScreenInit();
+    printf("dac_out=%05lu digit=%d step=%lu\r\n",
+           (unsigned long)dac_out,
+           gear_state + 1,
+           (unsigned long)s_dac_digit_step[gear_state]);
 	while(1)
     {
-        count = Encoder_GetCount();
-        if(count != last_count)
+        if(LoadMeter_Poll(&load_meter) != 0U)
         {
+            printf("load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
+                   load_meter.chip_id,
+                   load_meter.info,
+                   (unsigned long)(load_meter.current_ma / 1000U),
+                   (unsigned long)(load_meter.current_ma % 1000U),
+                   (unsigned long)(load_meter.voltage_mv / 1000U),
+                   (unsigned long)(load_meter.voltage_mv % 1000U),
+                   (unsigned long)(load_meter.power_mw / 1000U),
+                   (unsigned long)(load_meter.power_mw % 1000U));
+        }
 
-            printf("count=%ld ", (long)count);
-            printf(" ");
-            printf("\r\n");
 
             last_count = count;
         }
@@ -208,7 +248,10 @@ int main(void)
             if(GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3) == 1)
             {
                 gear_state = (GearState)((gear_state + 1) % gear_num);
-                printf("gear:%d\r\n", gear_state + 1);
+                printf("digit:%d step:%lu dac_out=%05lu\r\n",
+                       gear_state + 1,
+                       (unsigned long)s_dac_digit_step[gear_state],
+                       (unsigned long)dac_out);
             }
         }
         old_key = new_key;

@@ -8,6 +8,7 @@
 #define ENCODER_IC_FILTER          10
 #define ENCODER_SAMPLE_MS          20
 
+#define gear_num 5
 #define KEY_DEBOUNCE_MS            20
 
 typedef enum
@@ -15,7 +16,12 @@ typedef enum
     gear1 = 0,
     gear2,
     gear3,
-    gear_num
+    gear4,
+    gear5
 } GearState;
-
+typedef enum
+{
+    open = 0,
+    close
+}Knob_state;//��ť�Ƿ���
 #endif
