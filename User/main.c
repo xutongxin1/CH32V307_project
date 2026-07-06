@@ -1,21 +1,23 @@
 /********************************** (C) COPYRIGHT *******************************
-* File Name          : main.c
-* Author             : WCH
-* Version            : V1.0.0
-* Date               : 2021/06/06
-* Description        : Main program body.
+* 文件名     : main.c
+* 作者       : WCH
+* 版本       : V1.0.0
+* 日期       : 2024/03/06
+* 描述       : 主程序入口，包含编码器、负载仪、USB CDC、串口屏功能。
+*              整理后的代码：中断处理函数已移至 ch32v30x_it.c。
 *********************************************************************************
 * Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd.
-* Attention: This software (modified or not) and binary are used for 
+* Attention: This software (modified or not) and binary are used for
 * microcontroller manufactured by Nanjing Qinheng Microelectronics.
 *******************************************************************************/
 
 /*
- *@Note
- Incremental encoder routine:
- TIM3_CH1/PB4 and TIM3_CH2/PB5 are used as quadrature inputs.
- The program prints the accumulated angle and the angle within one turn.
-*/
+ * @Note
+ * 增量编码器例程：
+ * 使用 TIM3_CH1/PB4 和 TIM3_CH2/PB5 作为正交编码器输入。
+ * 当前程序包含编码器计数、电子负载仪（UART2）、USB CDC 透传、
+ * 以及 TJCScreen 串口屏（UART6）功能。
+ */
 
 #include "debug.h"
 #include "main.h"
@@ -23,13 +25,13 @@
 #include "load_meter.h"
 #include "USB_Device/ch32v30x_usbfs_device.h"
 
-/* Global typedef */
+/* 全局类型定义 */
 
-/* Global define */
+/* 全局宏定义 */
 #define DAC_OUT_MAX 99999U
 
-/* Global Variable */
-static volatile int32_t s_encoder_count_base = 0;
+/* 全局变量 */
+volatile int32_t s_encoder_count_base = 0;
 static const uint32_t s_dac_digit_step[gear_num] = {
     1U,
     10U,
@@ -37,8 +39,6 @@ static const uint32_t s_dac_digit_step[gear_num] = {
     1000U,
     10000U
 };
-
-void TIM3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 
 uint32_t DacOut_ApplyEncoderDelta(uint32_t dac_out,  uint32_t count_data,GearState gear_state)
 {
@@ -69,9 +69,11 @@ void Encoder_ConfigPinRemap(void)
 /*********************************************************************
  * @fn      Encoder_TIM3_PB4PB5_Init
  *
- * @brief   Initializes TIM3 encoder interface on PB4/PB5.
+ * @brief   初始化 TIM3 编码器接口（PB4/PB5 引脚）。
+ *           TIM3 工作于编码器模式，使用 TI1+TI2 双边沿计数，
+ *           使能 Update 中断用于跟踪溢出/下溢。
  *
- * @return  none
+ * @return  无
  */
 void Encoder_TIM3_PB4PB5_Init(void)
 {
@@ -123,38 +125,12 @@ void Encoder_TIM3_PB4PB5_Init(void)
 }
 
 /*********************************************************************
- * @fn      TIM3_IRQHandler
- *
- * @brief   Tracks TIM3 overflow/underflow while in encoder mode.
- *
- * @return  none
- */
-void TIM3_IRQHandler(void)
-{
-    uint16_t count;
-
-    if(TIM_GetITStatus(TIM3, TIM_IT_Update) != RESET)
-    {
-        count = TIM3->CNT;
-        if(count < ENCODER_TIMER_HALF_PERIOD)
-        {
-            s_encoder_count_base += (ENCODER_TIMER_PERIOD + 1);
-        }
-        else
-        {
-            s_encoder_count_base -= (ENCODER_TIMER_PERIOD + 1);
-        }
-
-        TIM_ClearITPendingBit(TIM3, TIM_IT_Update);
-    }
-}
-
-/*********************************************************************
  * @fn      Encoder_GetCount
  *
- * @brief   Gets signed accumulated encoder count.
+ * @brief   获取编码器累计计数值（带符号）。
+ *           原子读取 CNT 和溢出基数，组合为完整的有符号计数值。
  *
- * @return  signed encoder count
+ * @return  有符号编码器累计计数值
  */
 int32_t Encoder_GetCount(void)
 {
@@ -187,9 +163,11 @@ int32_t Encoder_GetCount(void)
 /*********************************************************************
  * @fn      main
  *
- * @brief   Main program.
+ * @brief   主程序入口。
+ *           初始化编码器、电子负载仪、USB CDC 和串口屏后，
+ *           进入主循环处理编码器档位切换、负载数据上报和 CDC 透传。
  *
- * @return  none
+ * @return  无
  */
 int main(void)
 {
@@ -213,7 +191,7 @@ int main(void)
     USBFS_CDC_Init();
     printf("USB CDC init\r\n");
     last_count = Encoder_GetCount();
-    // Button key
+    // 按键 GPIO 初始化
     GPIO_InitTypeDef GPIO_InitStructure = {0};
     RCC_APB2PeriphClockCmd (RCC_APB2Periph_GPIOB , ENABLE);
 
@@ -268,7 +246,7 @@ int main(void)
             count = Encoder_GetCount();
             if(count != last_count)
             {
-                // dac_out = DacOut_ApplyEncoderDelta(dac_out, count_delta, gear_state);
+                // dac_out = DacOut_ApplyEncoderDelta(dac_out, count_delta, gear_state);  // 暂时禁用DAC输出
 
                 printf("count=%d dac_out=%d digit=%d step=%d\r\n",
                     count,dac_out,gear_state + 1,s_dac_digit_step[gear_state]);

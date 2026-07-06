@@ -2,41 +2,45 @@
 #include "uart.h"
 #include <string.h>
 
-void USART2_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
-void UART6_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
-void DMA2_Channel7_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
+/* ========================== 局部类型定义 ========================== */
 
-#define UART6_RX_DMA_CH     DMA2_Channel7
-#define UART6_RX_DMA_TC_IT  DMA2_IT_TC7
-
-typedef struct
-{
-    volatile uint8_t dma_use_buffer;
-    uint8_t rx_buffer[2][UART6_RX_BUFFER_LEN];
-} UART6_DMA_CTRL_T;
-
+/* UART6 环形缓冲区控制结构体 */
 typedef struct
 {
     uint8_t buffer[UART6_RING_BUFFER_LEN];
-    volatile uint16_t recv_pos;
-    volatile uint16_t send_pos;
-    volatile uint16_t remain_count;
+    volatile uint16_t recv_pos;       /* 写入位置 */
+    volatile uint16_t send_pos;       /* 读出位置 */
+    volatile uint16_t remain_count;   /* 待读取字节数 */
 } UART6_RING_BUFFER_T;
 
+/* UART2 环形缓冲区控制结构体 */
 typedef struct
 {
     uint8_t buffer[UART2_RING_BUFFER_LEN];
-    volatile uint16_t recv_pos;
-    volatile uint16_t send_pos;
-    volatile uint16_t remain_count;
+    volatile uint16_t recv_pos;       /* 写入位置 */
+    volatile uint16_t send_pos;       /* 读出位置 */
+    volatile uint16_t remain_count;   /* 待读取字节数 */
 } UART2_RING_BUFFER_T;
+
+/* ========================== 模块级全局变量 ========================== */
 
 static volatile uint8_t s_uart2_initialized = 0;
 static UART2_RING_BUFFER_T s_uart2_ring_buffer = {{0}, 0, 0, 0};
-static UART6_DMA_CTRL_T s_uart6_dma_ctrl = {0};
+UART6_DMA_CTRL_T s_uart6_dma_ctrl = {0};               /* 非 static：ch32v30x_it.c 中 IRQ Handler 访问 */
 static UART6_RING_BUFFER_T s_uart6_ring_buffer = {{0}, 0, 0, 0};
 
-static void UART2_RxBufferPush(uint8_t data)
+/* ========================== UART2 环形缓冲区操作 ========================== */
+
+/*********************************************************************
+ * @fn      UART2_RxBufferPush
+ *
+ * @brief   向 UART2 环形缓冲区推送一个字节。
+ *           缓冲区满时静默丢弃。
+ *
+ * @param   data - 要写入的字节
+ * @return  无
+ */
+void UART2_RxBufferPush(uint8_t data)
 {
     if(s_uart2_ring_buffer.remain_count >= UART2_RING_BUFFER_LEN)
     {
@@ -53,6 +57,14 @@ static void UART2_RxBufferPush(uint8_t data)
     s_uart2_ring_buffer.remain_count++;
 }
 
+/*********************************************************************
+ * @fn      UART2_RxBufferPop
+ *
+ * @brief   从 UART2 环形缓冲区弹出一个字节。
+ *           调用者需确保缓冲区非空（通过 UART2_RxAvailable 检查）。
+ *
+ * @return  弹出的字节
+ */
 static uint8_t UART2_RxBufferPop(void)
 {
     uint8_t data = s_uart2_ring_buffer.buffer[s_uart2_ring_buffer.send_pos];
@@ -67,7 +79,19 @@ static uint8_t UART2_RxBufferPop(void)
     return data;
 }
 
-static void UART6_RxBufferPush(const uint8_t *buffer, uint16_t len)
+/* ========================== UART6 环形缓冲区操作 ========================== */
+
+/*********************************************************************
+ * @fn      UART6_RxBufferPush
+ *
+ * @brief   向 UART6 环形缓冲区批量推送数据。
+ *           空间不足时只写入能容纳的部分（静默截断）。
+ *
+ * @param   buffer - 源数据指针
+ * @param   len    - 数据长度
+ * @return  无
+ */
+void UART6_RxBufferPush(const uint8_t *buffer, uint16_t len)
 {
     uint16_t buffer_remain_count = UART6_RING_BUFFER_LEN - s_uart6_ring_buffer.remain_count;
 
@@ -81,6 +105,7 @@ static void UART6_RxBufferPush(const uint8_t *buffer, uint16_t len)
         return;
     }
 
+    /* 判断是否需要环形折返 */
     if((UART6_RING_BUFFER_LEN - s_uart6_ring_buffer.recv_pos) >= len)
     {
         memcpy(&(s_uart6_ring_buffer.buffer[s_uart6_ring_buffer.recv_pos]), buffer, len);
@@ -103,6 +128,13 @@ static void UART6_RxBufferPush(const uint8_t *buffer, uint16_t len)
     s_uart6_ring_buffer.remain_count += len;
 }
 
+/*********************************************************************
+ * @fn      UART6_RxBufferPop
+ *
+ * @brief   从 UART6 环形缓冲区弹出一个字节。
+ *
+ * @return  弹出的字节
+ */
 static uint8_t UART6_RxBufferPop(void)
 {
     uint8_t data = s_uart6_ring_buffer.buffer[s_uart6_ring_buffer.send_pos];
@@ -117,7 +149,20 @@ static uint8_t UART6_RxBufferPop(void)
     return data;
 }
 
-static void UART6_DmaRxRestartWithNextBuffer(uint16_t *rx_len, uint8_t *old_buffer)
+/* ========================== UART6 DMA 双缓冲操作 ========================== */
+
+/*********************************************************************
+ * @fn      UART6_DmaRxRestartWithNextBuffer
+ *
+ * @brief   重启 DMA 并切换到双缓冲区的另一侧（IDLE 中断时调用）。
+ *           读取当前 DMA 剩余计数以确定已接收数据量，
+ *           然后切换 DMA 到下一个缓冲区并重新启动。
+ *
+ * @param   rx_len     - [出参] 当前缓冲区的已接收字节数
+ * @param   old_buffer - [出参] 切换前 DMA 正在使用的缓冲区索引
+ * @return  无
+ */
+void UART6_DmaRxRestartWithNextBuffer(uint16_t *rx_len, uint8_t *old_buffer)
 {
     *rx_len = UART6_RX_BUFFER_LEN - UART6_RX_DMA_CH->CNTR;
     *old_buffer = s_uart6_dma_ctrl.dma_use_buffer;
@@ -129,6 +174,17 @@ static void UART6_DmaRxRestartWithNextBuffer(uint16_t *rx_len, uint8_t *old_buff
     DMA_Cmd(UART6_RX_DMA_CH, ENABLE);
 }
 
+/* ========================== UART2 公开 API ========================== */
+
+/*********************************************************************
+ * @fn      UART2_Init
+ *
+ * @brief   初始化 UART2（电子负载仪通信）。
+ *           PA2=TX, PA3=RX, 使用 RXNE 中断逐字节接收。
+ *
+ * @param   baudrate - 波特率
+ * @return  无
+ */
 void UART2_Init(uint32_t baudrate)
 {
     GPIO_InitTypeDef GPIO_InitStructure = {0};
@@ -170,6 +226,16 @@ void UART2_Init(uint32_t baudrate)
     s_uart2_initialized = 1;
 }
 
+/*********************************************************************
+ * @fn      UART2_SendBuffer
+ *
+ * @brief   通过 UART2 阻塞发送数据块。
+ *           若未初始化则自动以默认波特率初始化。
+ *
+ * @param   data   - 要发送的数据指针
+ * @param   length - 数据长度
+ * @return  无
+ */
 void UART2_SendBuffer(const uint8_t *data, uint16_t length)
 {
     if(s_uart2_initialized == 0)
@@ -186,11 +252,28 @@ void UART2_SendBuffer(const uint8_t *data, uint16_t length)
     while(USART_GetFlagStatus(USART2, USART_FLAG_TC) == RESET);
 }
 
+/*********************************************************************
+ * @fn      UART2_RxAvailable
+ *
+ * @brief   查询 UART2 接收缓冲区中可读取的字节数。
+ *
+ * @return  可读取字节数
+ */
 uint16_t UART2_RxAvailable(void)
 {
     return s_uart2_ring_buffer.remain_count;
 }
 
+/*********************************************************************
+ * @fn      UART2_Read
+ *
+ * @brief   从 UART2 环形缓冲区读取指定长度的数据。
+ *           实际读取量不超过可用数据量。
+ *
+ * @param   buffer - 目标缓冲区
+ * @param   length - 期望读取长度
+ * @return  实际读取的字节数
+ */
 uint16_t UART2_Read(uint8_t *buffer, uint16_t length)
 {
     uint16_t read_len = 0;
@@ -208,6 +291,13 @@ uint16_t UART2_Read(uint8_t *buffer, uint16_t length)
     return read_len;
 }
 
+/*********************************************************************
+ * @fn      UART2_ReadByte
+ *
+ * @brief   从 UART2 环形缓冲区读取一个字节。
+ *
+ * @return  读取的字节（缓冲区空时返回 0）
+ */
 uint8_t UART2_ReadByte(void)
 {
     uint8_t data = 0;
@@ -222,6 +312,18 @@ uint8_t UART2_ReadByte(void)
     return data;
 }
 
+/* ========================== UART6 公开 API ========================== */
+
+/*********************************************************************
+ * @fn      UART6_Init
+ *
+ * @brief   初始化 UART6（串口屏通信）。
+ *           PC0=TX, PC1=RX, 使用 IDLE 中断 + DMA 双缓冲模式接收。
+ *           DMA 在 IDLE 检测或缓冲区满时自动切换。
+ *
+ * @param   baudrate - 波特率
+ * @return  无
+ */
 void UART6_Init(uint32_t baudrate)
 {
     GPIO_InitTypeDef GPIO_InitStructure = {0};
@@ -231,7 +333,7 @@ void UART6_Init(uint32_t baudrate)
     RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOC , ENABLE);
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_UART6, ENABLE);
 
-    // AFIO->PCFR2 &= (uint32_t)~AFIO_PCFR2_USART6_REMAP;
+    // AFIO->PCFR2 &= (uint32_t)~AFIO_PCFR2_USART6_REMAP;  /* 使用默认引脚映射 */
 
     GPIO_InitStructure.GPIO_Pin = GPIO_Pin_0;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
@@ -249,7 +351,7 @@ void UART6_Init(uint32_t baudrate)
     USART_InitStructure.USART_HardwareFlowControl = USART_HardwareFlowControl_None;
     USART_InitStructure.USART_Mode = USART_Mode_Tx | USART_Mode_Rx;
     USART_Init(UART6, &USART_InitStructure);
-    USART_ITConfig(UART6, USART_IT_IDLE, ENABLE);
+    USART_ITConfig(UART6, USART_IT_IDLE, ENABLE);         /* 使能 IDLE 中断，用于帧边界检测 */
 
     NVIC_InitStructure.NVIC_IRQChannel = UART6_IRQn;
     NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
@@ -262,6 +364,15 @@ void UART6_Init(uint32_t baudrate)
 
 }
 
+/*********************************************************************
+ * @fn      UART6_DMA_RX_Init
+ *
+ * @brief   初始化 UART6 接收 DMA（DMA2 通道7）。
+ *           配置为外设到内存、字节传输、普通模式（非循环），
+ *           使能传输完成中断以支持双缓冲切换。
+ *
+ * @return  无
+ */
 void UART6_DMA_RX_Init(void)
 {
     DMA_InitTypeDef DMA_InitStructure = {0};
@@ -276,7 +387,7 @@ void UART6_DMA_RX_Init(void)
     DMA_InitStructure.DMA_MemoryInc = DMA_MemoryInc_Enable;
     DMA_InitStructure.DMA_PeripheralDataSize = DMA_PeripheralDataSize_Byte;
     DMA_InitStructure.DMA_MemoryDataSize = DMA_MemoryDataSize_Byte;
-    DMA_InitStructure.DMA_Mode = DMA_Mode_Normal;
+    DMA_InitStructure.DMA_Mode = DMA_Mode_Normal;               /* 单次传输，由软件重启实现双缓冲 */
     DMA_InitStructure.DMA_Priority = DMA_Priority_VeryHigh;
     DMA_InitStructure.DMA_M2M = DMA_M2M_Disable;
     DMA_InitStructure.DMA_PeripheralBaseAddr = (uint32_t)(&UART6->DATAR);
@@ -297,6 +408,15 @@ void UART6_DMA_RX_Init(void)
     USART_DMACmd(UART6, USART_DMAReq_Rx, ENABLE);
 }
 
+/*********************************************************************
+ * @fn      UART6_SendBuffer
+ *
+ * @brief   通过 UART6 阻塞发送数据块。
+ *
+ * @param   data   - 要发送的数据指针
+ * @param   length - 数据长度
+ * @return  无
+ */
 void UART6_SendBuffer(const uint8_t *data, uint16_t length)
 {
     while(length--)
@@ -308,11 +428,27 @@ void UART6_SendBuffer(const uint8_t *data, uint16_t length)
     while(USART_GetFlagStatus(UART6, USART_FLAG_TC) == RESET);
 }
 
+/*********************************************************************
+ * @fn      UART6_RxAvailable
+ *
+ * @brief   查询 UART6 接收缓冲区中可读取的字节数。
+ *
+ * @return  可读取字节数
+ */
 uint16_t UART6_RxAvailable(void)
 {
     return s_uart6_ring_buffer.remain_count;
 }
 
+/*********************************************************************
+ * @fn      UART6_Read
+ *
+ * @brief   从 UART6 环形缓冲区读取指定长度的数据。
+ *
+ * @param   buffer - 目标缓冲区
+ * @param   length - 期望读取长度
+ * @return  实际读取的字节数
+ */
 uint16_t UART6_Read(uint8_t *buffer, uint16_t length)
 {
     uint16_t read_len = 0;
@@ -325,6 +461,13 @@ uint16_t UART6_Read(uint8_t *buffer, uint16_t length)
     return read_len;
 }
 
+/*********************************************************************
+ * @fn      UART6_ReadByte
+ *
+ * @brief   从 UART6 环形缓冲区读取一个字节。
+ *
+ * @return  读取的字节（缓冲区空时返回 0）
+ */
 uint8_t UART6_ReadByte(void)
 {
     if(s_uart6_ring_buffer.remain_count == 0)
@@ -335,56 +478,31 @@ uint8_t UART6_ReadByte(void)
     return UART6_RxBufferPop();
 }
 
+/* ========================== TJCScreen 适配接口 ========================== */
+
+/*********************************************************************
+ * @fn      TJCScreenUART6Init
+ *
+ * @brief   TJCScreen 串口屏适配层：初始化 UART6。
+ *
+ * @param   baudrate - 波特率
+ * @return  无
+ */
 void TJCScreenUART6Init(uint32_t baudrate)
 {
     UART6_Init(baudrate);
 }
 
+/*********************************************************************
+ * @fn      TJCScreenUART6SendBuffer
+ *
+ * @brief   TJCScreen 串口屏适配层：发送数据。
+ *
+ * @param   data   - 数据指针
+ * @param   length - 数据长度
+ * @return  无
+ */
 void TJCScreenUART6SendBuffer(const uint8_t *data, uint16_t length)
 {
     UART6_SendBuffer(data, length);
-}
-
-void USART2_IRQHandler(void)
-{
-    if(USART_GetITStatus(USART2, USART_IT_RXNE) != RESET)
-    {
-        UART2_RxBufferPush((uint8_t)USART_ReceiveData(USART2));
-    }
-
-    if(USART_GetFlagStatus(USART2, USART_FLAG_ORE) != RESET)
-    {
-        USART_ReceiveData(USART2);
-    }
-}
-
-void UART6_IRQHandler(void)
-{
-    if(USART_GetITStatus(UART6, USART_IT_IDLE) != RESET)
-    {
-        uint16_t rx_len = 0;
-        uint8_t old_buffer = 0;
-
-        UART6_DmaRxRestartWithNextBuffer(&rx_len, &old_buffer);
-        USART_ReceiveData(UART6);
-        UART6_RxBufferPush(s_uart6_dma_ctrl.rx_buffer[old_buffer], rx_len);
-    }
-}
-
-void DMA2_Channel7_IRQHandler(void)
-{
-    if(DMA_GetITStatus(UART6_RX_DMA_TC_IT) != RESET)
-    {
-        uint16_t rx_len = UART6_RX_BUFFER_LEN;
-        uint8_t old_buffer = s_uart6_dma_ctrl.dma_use_buffer;
-
-        s_uart6_dma_ctrl.dma_use_buffer = !old_buffer;
-        DMA_Cmd(UART6_RX_DMA_CH, DISABLE);
-        DMA_SetCurrDataCounter(UART6_RX_DMA_CH, UART6_RX_BUFFER_LEN);
-        UART6_RX_DMA_CH->MADDR = (uint32_t)s_uart6_dma_ctrl.rx_buffer[s_uart6_dma_ctrl.dma_use_buffer];
-        DMA_Cmd(UART6_RX_DMA_CH, ENABLE);
-
-        UART6_RxBufferPush(s_uart6_dma_ctrl.rx_buffer[old_buffer], rx_len);
-        DMA_ClearITPendingBit(UART6_RX_DMA_TC_IT);
-    }
 }

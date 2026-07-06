@@ -1,6 +1,16 @@
+/********************************** (C) COPYRIGHT *******************************
+* 文件名     : ch32v30x_usbfs_device.c
+* 作者       : WCH
+* 版本       : V1.0.0
+* 日期       : 2024/03/06
+* 描述       : USB 全速设备栈实现（CDC ACM 虚拟串口）。
+*              注意：USBFS_IRQHandler 已移至 ch32v30x_it.c，
+*              相关内部函数已去 static 并在 .h 中声明。
+*******************************************************************************/
 #include "ch32v30x_usbfs_device.h"
 #include <string.h>
 
+/* ========================== 全局变量 ========================== */
 const uint8_t *pUSBFS_Descr;
 
 volatile uint8_t USBFS_SetupReqCode;
@@ -21,8 +31,7 @@ __attribute__ ((aligned(4))) uint8_t USBFS_EP3_Buf[DEF_USBD_ENDP3_SIZE];
 
 volatile uint8_t USBFS_Endp_Busy[DEF_UEP_NUM];
 
-void USBFS_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
-
+/* ========================== CDC 环形缓冲区结构体 ========================== */
 typedef struct
 {
     uint8_t buffer[USBFS_CDC_RX_BUFFER_LEN];
@@ -37,6 +46,8 @@ static uint8_t s_cdc_line_coding[7] = {0x00, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x08}
 static volatile uint16_t s_cdc_control_line_state = 0;
 static volatile uint16_t s_cdc_send_break = 0;
 
+/* ========================== CDC 环形缓冲区内部操作 ========================== */
+
 static void USBFS_CDC_RingReset(USBFS_CDC_RING_T *ring)
 {
     ring->recv_pos = 0;
@@ -49,7 +60,7 @@ static uint16_t USBFS_CDC_RxFree(void)
     return (uint16_t)(USBFS_CDC_RX_BUFFER_LEN - s_cdc_rx_ring.remain_count);
 }
 
-static void USBFS_CDC_RxPush(const uint8_t *buffer, uint16_t length)
+void USBFS_CDC_RxPush(const uint8_t *buffer, uint16_t length)
 {
     while((length > 0U) && (s_cdc_rx_ring.remain_count < USBFS_CDC_RX_BUFFER_LEN))
     {
@@ -108,7 +119,7 @@ static uint8_t USBFS_CDC_TxPop(void)
     return data;
 }
 
-static void USBFS_CDC_SetOutEndpointResponse(void)
+void USBFS_CDC_SetOutEndpointResponse(void)
 {
     if(USBFS_CDC_RxFree() >= DEF_USBD_ENDP2_SIZE)
     {
@@ -120,7 +131,7 @@ static void USBFS_CDC_SetOutEndpointResponse(void)
     }
 }
 
-static void USBFS_CDC_TxStartNextPacket(void)
+void USBFS_CDC_TxStartNextPacket(void)
 {
     uint16_t tx_len = 0;
 
@@ -141,13 +152,13 @@ static void USBFS_CDC_TxStartNextPacket(void)
     USBFSD->UEP3_TX_CTRL = (USBFSD->UEP3_TX_CTRL & (uint8_t)~USBFS_UEP_T_RES_MASK) | USBFS_UEP_T_RES_ACK;
 }
 
-static void USBFS_CDC_ResetFifo(void)
+void USBFS_CDC_ResetFifo(void)
 {
     USBFS_CDC_RingReset(&s_cdc_rx_ring);
     USBFS_CDC_RingReset(&s_cdc_tx_ring);
 }
 
-static void USBFS_SuspendStatusSettleDelay(void)
+void USBFS_SuspendStatusSettleDelay(void)
 {
     volatile uint32_t wait_count = SystemCoreClock / 400000U;
 
@@ -161,6 +172,8 @@ static void USBFS_SuspendStatusSettleDelay(void)
         __NOP();
     }
 }
+
+/* ========================== USB 设备硬件初始化 ========================== */
 
 void USBFS_RCC_Init(void)
 {
@@ -235,6 +248,8 @@ void USBFS_Device_Init(FunctionalState sta)
         NVIC_DisableIRQ(USBFS_IRQn);
     }
 }
+
+/* ========================== CDC 初始化与公开 API ========================== */
 
 void USBFS_CDC_Init(void)
 {
@@ -370,7 +385,9 @@ uint8_t USBFS_Endp_DataUp(uint8_t endp, uint8_t *pbuf, uint16_t len, uint8_t mod
     return 0;
 }
 
-static void USBFS_CtrlIn(void)
+/* ========================== USB 控制传输处理（供 ch32v30x_it.c 中断处理调用） ========================== */
+
+void USBFS_CtrlIn(void)
 {
     uint16_t len;
 
@@ -415,7 +432,7 @@ static void USBFS_CtrlIn(void)
     }
 }
 
-static void USBFS_CtrlOut(uint8_t intst)
+void USBFS_CtrlOut(uint8_t intst)
 {
     if((intst & USBFS_UIS_TOG_OK) == 0U)
     {
@@ -435,7 +452,7 @@ static void USBFS_CtrlOut(uint8_t intst)
     }
 }
 
-static void USBFS_Setup(void)
+void USBFS_Setup(void)
 {
     uint16_t len = 0;
     uint8_t errflag = 0;
@@ -770,110 +787,6 @@ static void USBFS_Setup(void)
                 USBFSD->UEP0_RX_CTRL = USBFS_UEP_R_TOG | USBFS_UEP_R_RES_ACK;
             }
         }
-    }
-}
-
-void USBFS_IRQHandler(void)
-{
-    uint8_t intflag;
-    uint8_t intst;
-
-    intflag = USBFSD->INT_FG;
-    intst = USBFSD->INT_ST;
-
-    if((intflag & USBFS_UIF_TRANSFER) != 0U)
-    {
-        switch(intst & USBFS_UIS_TOKEN_MASK)
-        {
-            case USBFS_UIS_TOKEN_IN:
-                switch(intst & (USBFS_UIS_TOKEN_MASK | USBFS_UIS_ENDP_MASK))
-                {
-                    case (USBFS_UIS_TOKEN_IN | DEF_UEP0):
-                        USBFS_CtrlIn();
-                        break;
-
-                    case (USBFS_UIS_TOKEN_IN | DEF_UEP1):
-                        USBFSD->UEP1_TX_CTRL ^= USBFS_UEP_T_TOG;
-                        USBFSD->UEP1_TX_CTRL = (USBFSD->UEP1_TX_CTRL & (uint8_t)~USBFS_UEP_T_RES_MASK) | USBFS_UEP_T_RES_NAK;
-                        USBFS_Endp_Busy[DEF_UEP1] = 0;
-                        break;
-
-                    case (USBFS_UIS_TOKEN_IN | DEF_UEP3):
-                        USBFSD->UEP3_TX_CTRL ^= USBFS_UEP_T_TOG;
-                        USBFSD->UEP3_TX_CTRL = (USBFSD->UEP3_TX_CTRL & (uint8_t)~USBFS_UEP_T_RES_MASK) | USBFS_UEP_T_RES_NAK;
-                        USBFS_Endp_Busy[DEF_UEP3] = 0;
-                        USBFS_CDC_TxStartNextPacket();
-                        break;
-
-                    default:
-                        break;
-                }
-                break;
-
-            case USBFS_UIS_TOKEN_OUT:
-                switch(intst & (USBFS_UIS_TOKEN_MASK | USBFS_UIS_ENDP_MASK))
-                {
-                    case (USBFS_UIS_TOKEN_OUT | DEF_UEP0):
-                        USBFS_CtrlOut(intst);
-                        break;
-
-                    case (USBFS_UIS_TOKEN_OUT | DEF_UEP2):
-                        if((intst & USBFS_UIS_TOG_OK) != 0U)
-                        {
-                            USBFSD->UEP2_RX_CTRL ^= USBFS_UEP_R_TOG;
-                            USBFS_CDC_RxPush(USBFS_EP2_Buf, USBFSD->RX_LEN);
-                        }
-                        USBFS_CDC_SetOutEndpointResponse();
-                        break;
-
-                    default:
-                        break;
-                }
-                break;
-
-            case USBFS_UIS_TOKEN_SETUP:
-                USBFS_Setup();
-                break;
-
-            case USBFS_UIS_TOKEN_SOF:
-                break;
-
-            default:
-                break;
-        }
-
-        USBFSD->INT_FG = USBFS_UIF_TRANSFER;
-    }
-    else if((intflag & USBFS_UIF_BUS_RST) != 0U)
-    {
-        USBFS_DevConfig = 0;
-        USBFS_DevAddr = 0;
-        USBFS_DevSleepStatus = 0;
-        USBFS_DevEnumStatus = 0;
-
-        USBFSD->DEV_ADDR = 0;
-        USBFS_CDC_ResetFifo();
-        USBFS_Device_Endp_Init();
-        USBFSD->INT_FG = USBFS_UIF_BUS_RST;
-    }
-    else if((intflag & USBFS_UIF_SUSPEND) != 0U)
-    {
-        USBFSD->INT_FG = USBFS_UIF_SUSPEND;
-        USBFS_SuspendStatusSettleDelay();
-        // Delay_Us(10);
-
-        if((USBFSD->MIS_ST & USBFS_UMS_SUSPEND) != 0U)
-        {
-            USBFS_DevSleepStatus |= 0x02U;
-        }
-        else
-        {
-            USBFS_DevSleepStatus &= (uint8_t)~0x02U;
-        }
-    }
-    else
-    {
-        USBFSD->INT_FG = intflag;
     }
 }
 
