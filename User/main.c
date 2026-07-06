@@ -226,14 +226,14 @@ int main(void)
     GearState gear_state = gear1;
     uint32_t dac_out = 0;
     TJCScreenInit();
-    
+    TJCSendValue("XT_CC_I",123);
     printf("dac_out=%05lu digit=%d step=%lu\r\n",
            (unsigned long)dac_out,
            gear_state + 1,
            (unsigned long)s_dac_digit_step[gear_state]);
 	while(1)
     {
-        TJCSendValue("XT_CC_I",123);
+        
         cdc_rx_len = USBFS_CDC_Read(cdc_rx_buf, sizeof(cdc_rx_buf));
         if(cdc_rx_len > 0U)
         {
