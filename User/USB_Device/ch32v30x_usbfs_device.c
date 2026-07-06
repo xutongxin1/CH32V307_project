@@ -147,6 +147,21 @@ static void USBFS_CDC_ResetFifo(void)
     USBFS_CDC_RingReset(&s_cdc_tx_ring);
 }
 
+static void USBFS_SuspendStatusSettleDelay(void)
+{
+    volatile uint32_t wait_count = SystemCoreClock / 400000U;
+
+    if(wait_count == 0U)
+    {
+        wait_count = 1U;
+    }
+
+    while(wait_count-- != 0U)
+    {
+        __NOP();
+    }
+}
+
 void USBFS_RCC_Init(void)
 {
 #ifdef CH32V30x_D8C
@@ -844,7 +859,8 @@ void USBFS_IRQHandler(void)
     else if((intflag & USBFS_UIF_SUSPEND) != 0U)
     {
         USBFSD->INT_FG = USBFS_UIF_SUSPEND;
-        Delay_Us(10);
+        USBFS_SuspendStatusSettleDelay();
+        // Delay_Us(10);
 
         if((USBFSD->MIS_ST & USBFS_UMS_SUSPEND) != 0U)
         {
