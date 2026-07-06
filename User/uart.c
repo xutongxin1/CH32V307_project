@@ -33,7 +33,6 @@ typedef struct
 
 static volatile uint8_t s_uart2_initialized = 0;
 static UART2_RING_BUFFER_T s_uart2_ring_buffer = {{0}, 0, 0, 0};
-static volatile uint8_t s_uart6_initialized = 0;
 static UART6_DMA_CTRL_T s_uart6_dma_ctrl = {0};
 static UART6_RING_BUFFER_T s_uart6_ring_buffer = {{0}, 0, 0, 0};
 
@@ -229,10 +228,10 @@ void UART6_Init(uint32_t baudrate)
     USART_InitTypeDef USART_InitStructure = {0};
     NVIC_InitTypeDef NVIC_InitStructure = {0};
 
-    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOC | RCC_APB2Periph_AFIO, ENABLE);
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOC , ENABLE);
     RCC_APB1PeriphClockCmd(RCC_APB1Periph_UART6, ENABLE);
 
-    AFIO->PCFR2 &= (uint32_t)~AFIO_PCFR2_USART6_REMAP;
+    // AFIO->PCFR2 &= (uint32_t)~AFIO_PCFR2_USART6_REMAP;
 
     GPIO_InitStructure.GPIO_Pin = GPIO_Pin_0;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
@@ -261,7 +260,6 @@ void UART6_Init(uint32_t baudrate)
     UART6_DMA_RX_Init();
     USART_Cmd(UART6, ENABLE);
 
-    s_uart6_initialized = 1;
 }
 
 void UART6_DMA_RX_Init(void)
@@ -301,11 +299,6 @@ void UART6_DMA_RX_Init(void)
 
 void UART6_SendBuffer(const uint8_t *data, uint16_t length)
 {
-    if(s_uart6_initialized == 0)
-    {
-        UART6_Init(UART6_DEFAULT_BAUDRATE);
-    }
-
     while(length--)
     {
         while(USART_GetFlagStatus(UART6, USART_FLAG_TXE) == RESET);

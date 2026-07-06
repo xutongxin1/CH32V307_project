@@ -205,7 +205,7 @@ int main(void)
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
 	Delay_Init();
-	SDI_Printf_Enable();
+	// SDI_Printf_Enable();
 	printf("SystemClk:%d\r\n",SystemCoreClock);
 
     Encoder_TIM3_PB4PB5_Init();
@@ -225,13 +225,15 @@ int main(void)
     int old_key = 0;
     GearState gear_state = gear1;
     uint32_t dac_out = 0;
-    // TJCScreenInit();
+    TJCScreenInit();
+    
     printf("dac_out=%05lu digit=%d step=%lu\r\n",
            (unsigned long)dac_out,
            gear_state + 1,
            (unsigned long)s_dac_digit_step[gear_state]);
 	while(1)
     {
+        TJCSendValue("XT_CC_I",123);
         cdc_rx_len = USBFS_CDC_Read(cdc_rx_buf, sizeof(cdc_rx_buf));
         if(cdc_rx_len > 0U)
         {

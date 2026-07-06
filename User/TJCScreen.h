@@ -8,9 +8,15 @@
 #include "string.h"
 #include "stdio.h"
 #include "debug.h"
-void TJCScreenInit();
+#include "uart.h"
 
-void TJCSendEnd();
+#ifndef TJCSCREEN_UART6_BAUDRATE
+#define TJCSCREEN_UART6_BAUDRATE    115200U
+#endif
+
+void TJCScreenInit(void);
+
+void TJCSendEnd(void);
 
 void TJCSendValue(char *name, int value);
 
