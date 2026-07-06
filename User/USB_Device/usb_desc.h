@@ -3,7 +3,7 @@
 
 #include "debug.h"
 
-#define DEF_FILE_VERSION             0x01
+#define DEF_FILE_VERSION             0x02
 #define DEF_USB_VID                  0x1A86
 #define DEF_USB_PID                  0xFE0C
 #define DEF_IC_PRG_VER               DEF_FILE_VERSION
