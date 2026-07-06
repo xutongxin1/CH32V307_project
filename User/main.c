@@ -42,7 +42,7 @@ void TIM3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 
 uint32_t DacOut_ApplyEncoderDelta(uint32_t dac_out,  uint32_t count_data,GearState gear_state)
 {
-    int64_t next_value = (int64_t)dac_out + (int64_t)count_delta * (int64_t)s_dac_digit_step[gear_state];
+    int64_t next_value = (int64_t)dac_out + (int64_t)count_data * (int64_t)s_dac_digit_step[gear_state];
 
     if(next_value < 0)
     {
@@ -240,35 +240,55 @@ int main(void)
 
         if(LoadMeter_Poll(&load_meter) != 0U)
         {
-            printf("load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
-                   load_meter.chip_id,
-                   load_meter.info,
-                   (unsigned long)(load_meter.current_ma / 1000U),
-                   (unsigned long)(load_meter.current_ma % 1000U),
-                   (unsigned long)(load_meter.voltage_mv / 1000U),
-                   (unsigned long)(load_meter.voltage_mv % 1000U),
-                   (unsigned long)(load_meter.power_mw / 1000U),
-                   (unsigned long)(load_meter.power_mw % 1000U));
-        }
-
-
-            last_count = count;
-        }
-        new_key = GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3);
-        if((old_key == 0) && (new_key == 1))
-        {
-            Delay_Ms(KEY_DEBOUNCE_MS);
-            if(GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3) == 1)
+            load_report_len = snprintf(load_report,
+                                       sizeof(load_report),
+                                       "load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
+                                       load_meter.chip_id,
+                                       load_meter.info,
+                                       (unsigned long)(load_meter.current_ma / 1000U),
+                                       (unsigned long)(load_meter.current_ma % 1000U),
+                                       (unsigned long)(load_meter.voltage_mv / 1000U),
+                                       (unsigned long)(load_meter.voltage_mv % 1000U),
+                                       (unsigned long)(load_meter.power_mw / 1000U),
+                                       (unsigned long)(load_meter.power_mw % 1000U));
+            if(load_report_len > 0)
             {
-                gear_state = (GearState)((gear_state + 1) % gear_num);
-                printf("digit:%d step:%lu dac_out=%05lu\r\n",
-                       gear_state + 1,
-                       (unsigned long)s_dac_digit_step[gear_state],
-                       (unsigned long)dac_out);
+                if(load_report_len >= (int)sizeof(load_report))
+                {
+                    load_report_len = sizeof(load_report) - 1;
+                }
+                USBFS_CDC_Write((const uint8_t *)load_report, (uint16_t)load_report_len);
             }
         }
-        old_key = new_key;
-        Delay_Ms(ENCODER_SAMPLE_MS);
+
+        if (knob_state == open)
+        {
+            count = Encoder_GetCount();
+            if(count != last_count)
+            {
+                // dac_out = DacOut_ApplyEncoderDelta(dac_out, count_delta, gear_state);
+
+                printf("count=%d dac_out=%d digit=%d step=%d\r\n",
+                    count,dac_out,gear_state + 1,s_dac_digit_step[gear_state]);
+
+                last_count = count;
+            }
+            new_key = GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3);
+            if((old_key == 0) && (new_key == 1))
+            {
+                Delay_Ms(KEY_DEBOUNCE_MS);
+                if(GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3) == 1)
+                {
+                    gear_state = (GearState)((gear_state + 1) % gear_num);
+                    printf("digit:%d step:%lu dac_out=%05lu\r\n",
+                        gear_state + 1,
+                        (unsigned long)s_dac_digit_step[gear_state],
+                        (unsigned long)dac_out);
+                }
+            }
+            old_key = new_key;
+            Delay_Ms(ENCODER_SAMPLE_MS);
+        }
 	}
 }
 

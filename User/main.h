@@ -23,5 +23,5 @@ typedef enum
 {
     open = 0,
     close
-}Knob_state;//ï¿½ï¿½Å¥ï¿½Ç·ï¿½ï¿½ï¿½
+}Knob_state;//ÐýÅ¥ÊÇ·ñ¿ªÆô
 #endif
