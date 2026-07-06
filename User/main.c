@@ -21,6 +21,7 @@
 #include "main.h"
 #include "TJCScreen.h"
 #include "load_meter.h"
+#include "USB_Device/ch32v30x_usbfs_device.h"
 
 /* Global typedef */
 
@@ -39,7 +40,7 @@ static const uint32_t s_dac_digit_step[gear_num] = {
 
 void TIM3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 
-static uint32_t DacOut_ApplyEncoderDelta(uint32_t dac_out, int32_t count_delta, GearState gear_state)
+uint32_t DacOut_ApplyEncoderDelta(uint32_t dac_out,  uint32_t count_data,GearState gear_state)
 {
     int64_t next_value = (int64_t)dac_out + (int64_t)count_delta * (int64_t)s_dac_digit_step[gear_state];
 
@@ -196,6 +197,10 @@ int main(void)
     int32_t last_count;
     Knob_state knob_state = open;
     LoadMeterData load_meter = {0};
+    uint8_t cdc_rx_buf[DEF_USBD_FS_PACK_SIZE];
+    uint16_t cdc_rx_len;
+    char load_report[128];
+    int load_report_len;
 	// USART_Printf_Init(115200);
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
@@ -205,6 +210,8 @@ int main(void)
 
     Encoder_TIM3_PB4PB5_Init();
     LoadMeter_Init();
+    USBFS_CDC_Init();
+    printf("USB CDC init\r\n");
     last_count = Encoder_GetCount();
     // Button key
     GPIO_InitTypeDef GPIO_InitStructure = {0};
@@ -225,6 +232,12 @@ int main(void)
            (unsigned long)s_dac_digit_step[gear_state]);
 	while(1)
     {
+        cdc_rx_len = USBFS_CDC_Read(cdc_rx_buf, sizeof(cdc_rx_buf));
+        if(cdc_rx_len > 0U)
+        {
+            USBFS_CDC_Write(cdc_rx_buf, cdc_rx_len);
+        }
+
         if(LoadMeter_Poll(&load_meter) != 0U)
         {
             printf("load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
