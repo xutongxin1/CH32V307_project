@@ -183,7 +183,9 @@ int main(void)
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
 	Delay_Init();
-	// SDI_Printf_Enable();
+    #ifdef SDI_PR_OPEN
+	SDI_Printf_Enable();
+    #endif
 	printf("SystemClk:%d\r\n",SystemCoreClock);
 
     Encoder_TIM3_PB4PB5_Init();
