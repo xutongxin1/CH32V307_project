@@ -28,30 +28,39 @@
 /* 全局类型定义 */
 
 /* 全局宏定义 */
-#define DAC_OUT_MAX 99999U
+#define CURRENT_MAX_CA 9999U                   /* 恒流设定最大值：99.99A（单位0.01A） */
 
 /* 全局变量 */
 volatile int32_t s_encoder_count_base = 0;
-static const uint32_t s_dac_digit_step[gear_num] = {
-    1U,
-    10U,
-    100U,
-    1000U,
-    10000U
+static const uint32_t s_current_digit_step[gear_num] = {
+    1000U,   /* gear1: 十位（步进 10.00A） */
+    100U,    /* gear2: 个位（步进 1.00A）  */
+    10U,     /* gear3: 十分位（步进 0.10A）*/
+    1U       /* gear4: 百分位（步进 0.01A）*/
 };
 
-uint32_t DacOut_ApplyEncoderDelta(uint32_t dac_out,  uint32_t count_data,GearState gear_state)
+/*********************************************************************
+ * @fn      Current_ApplyEncoderDelta
+ *
+ * @brief   根据编码器增量更新恒流设定值（单位 0.01A）。
+ *
+ * @param   current_ca - 当前恒流设定值（0.01A 单位）
+ * @param   count_delta - 编码器计数增量（带符号）
+ * @param   gear_state  - 当前档位（决定步进量级）
+ * @return  更新并限幅后的恒流设定值
+ */
+uint32_t Current_ApplyEncoderDelta(uint32_t current_ca, int32_t count_delta, GearState gear_state)
 {
-    int64_t next_value = (int64_t)dac_out + (int64_t)count_data * (int64_t)s_dac_digit_step[gear_state];
+    int64_t next_value = (int64_t)current_ca + (int64_t)count_delta * (int64_t)s_current_digit_step[gear_state];
 
     if(next_value < 0)
     {
         return 0;
     }
 
-    if(next_value > DAC_OUT_MAX)
+    if(next_value > CURRENT_MAX_CA)
     {
-        return DAC_OUT_MAX;
+        return CURRENT_MAX_CA;
     }
 
     return (uint32_t)next_value;
@@ -203,14 +212,17 @@ int main(void)
     GPIO_Init (GPIOB, &GPIO_InitStructure);
     int new_key = 0;
     int old_key = 0;
-    GearState gear_state = gear1;
-    uint32_t dac_out = 0;
+    GearState gear_state = gear2;
+    uint32_t current_ca = 100;                 /* 默认上电恒流 1.00A（单位 0.01A）    */
     TJCScreenInit();
-    TJCSendValue("XT_CC_I",123);
-    printf("dac_out=%05lu digit=%d step=%lu\r\n",
-           (unsigned long)dac_out,
+    TJCSendValue("XT_CC_Ctrl", (int)current_ca);
+    TJCSendValue("XT_CC_CBit", gear_state + 1);
+    printf("Iset=%lu.%02luA gear=%d step=%lu.%02luA\r\n",
+           (unsigned long)(current_ca / 100U),
+           (unsigned long)(current_ca % 100U),
            gear_state + 1,
-           (unsigned long)s_dac_digit_step[gear_state]);
+           (unsigned long)(s_current_digit_step[gear_state] / 100U),
+           (unsigned long)(s_current_digit_step[gear_state] % 100U));
 	while(1)
     {
         
@@ -248,10 +260,16 @@ int main(void)
             count = Encoder_GetCount();
             if(count != last_count)
             {
-                // dac_out = DacOut_ApplyEncoderDelta(dac_out, count_delta, gear_state);  // 暂时禁用DAC输出
+                int32_t count_delta = count - last_count;
+                current_ca = Current_ApplyEncoderDelta(current_ca, count_delta, gear_state);
+                TJCSendValue("XT_CC_Ctrl", (int)current_ca);
 
-                printf("count=%d dac_out=%d digit=%d step=%d\r\n",
-                    count,dac_out,gear_state + 1,s_dac_digit_step[gear_state]);
+                printf("Iset=%lu.%02luA gear=%d step=%lu.%02luA\r\n",
+                       (unsigned long)(current_ca / 100U),
+                       (unsigned long)(current_ca % 100U),
+                       gear_state + 1,
+                       (unsigned long)(s_current_digit_step[gear_state] / 100U),
+                       (unsigned long)(s_current_digit_step[gear_state] % 100U));
 
                 last_count = count;
             }
@@ -262,10 +280,13 @@ int main(void)
                 if(GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_3) == 1)
                 {
                     gear_state = (GearState)((gear_state + 1) % gear_num);
-                    printf("digit:%d step:%lu dac_out=%05lu\r\n",
-                        gear_state + 1,
-                        (unsigned long)s_dac_digit_step[gear_state],
-                        (unsigned long)dac_out);
+                    TJCSendValue("XT_CC_CBit", gear_state + 1);
+                    printf("Iset=%lu.%02luA gear=%d step=%lu.%02luA\r\n",
+                           (unsigned long)(current_ca / 100U),
+                           (unsigned long)(current_ca % 100U),
+                           gear_state + 1,
+                           (unsigned long)(s_current_digit_step[gear_state] / 100U),
+                           (unsigned long)(s_current_digit_step[gear_state] % 100U));
                 }
             }
             old_key = new_key;

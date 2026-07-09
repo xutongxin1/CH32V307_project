@@ -10,7 +10,7 @@
 #define ENCODER_SAMPLE_MS          20        /* 编码器采样周期（ms）                 */
 
 /* ========================== 按键/档位参数 ========================== */
-#define gear_num 5                            /* 档位数量                             */
+#define gear_num 4                            /* 档位数量：十位、个位、十分位、百分位 */
 #define KEY_DEBOUNCE_MS            20         /* 按键消抖延时（ms）                   */
 
 /* ========================== 全局变量声明 ========================== */
@@ -22,8 +22,7 @@ typedef enum
     gear1 = 0,
     gear2,
     gear3,
-    gear4,
-    gear5
+    gear4
 } GearState;                                   /* 编码器档位（步进量级）               */
 
 typedef enum
