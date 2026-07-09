@@ -191,6 +191,8 @@ int main(void)
     uint16_t uart3_rx_len;
     uint8_t uart2_rx_buf[DEF_USBD_FS_PACK_SIZE];
     uint16_t uart2_rx_len;
+    char cmd101_buf[128];
+    uint32_t current_ma;
 	// USART_Printf_Init(115200);
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
@@ -245,14 +247,14 @@ int main(void)
             USBFS_CDC_Write(uart3_rx_buf, uart3_rx_len);
         }
 
-        // UART2 → CDC: 原始字节透传（包含 200、202 等全部指令帧）
+        // UART2: 仅做 LoadMeter 解析，不向 CDC 转发（含 200/202/203 等指令帧）
         uart2_rx_len = UART2_Read(uart2_rx_buf, sizeof(uart2_rx_buf));
         if(uart2_rx_len > 0U)
         {
             printf("UART2[%u]: %.*s\r\n", uart2_rx_len, uart2_rx_len, uart2_rx_buf);
-            USBFS_CDC_Write(uart2_rx_buf, uart2_rx_len);
+            // USBFS_CDC_Write(uart2_rx_buf, uart2_rx_len);  // 暂时关闭 UART2→CDC 转发
 
-            // 同时喂入 LoadMeter 解析器（仅 203 帧会被解析为结构化数据）
+            // 喂入 LoadMeter 解析器（仅 203 帧会被解析为结构化数据）
             if(LoadMeter_Feed(uart2_rx_buf, uart2_rx_len) != 0U)
             {
                 LoadMeter_GetLatest(&load_meter);
@@ -271,6 +273,20 @@ int main(void)
                 int32_t count_delta = count - last_count;
                 current_ca = Current_ApplyEncoderDelta(current_ca, count_delta, gear_state);
                 TJCSendValue("XT_CC_Ctrl", (int)current_ca);
+
+                // 发送 101 功率指令到 UART3（恒流模式, V=0）
+                if(load_meter.chip_id[0] != '\0')
+                {
+                    current_ma = (uint32_t)current_ca * 10U;
+                    int cmd101_len = snprintf(cmd101_buf, sizeof(cmd101_buf),
+                                              "<%s,101>{\"I\":\"%lu\",\"V\":\"0\"}\r\n",
+                                              load_meter.chip_id,
+                                              (unsigned long)current_ma);
+                    if((cmd101_len > 0) && (cmd101_len < (int)sizeof(cmd101_buf)))
+                    {
+                        UART3_SendBuffer((const uint8_t *)cmd101_buf, (uint16_t)cmd101_len);
+                    }
+                }
 
                 printf("Iset=%lu.%02luA gear=%d step=%lu.%02luA\r\n",
                        (unsigned long)(current_ca / 100U),
