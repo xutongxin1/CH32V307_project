@@ -233,11 +233,11 @@ int main(void)
 	while(1)
     {
         
-        // CDC → UART3: 将 USB CDC 收到的数据（103/104 指令帧）转发至负载仪
+        // CDC → UART3: 将 USB CDC 收到的数据（103/104 指令帧）非阻塞转发
         cdc_rx_len = USBFS_CDC_Read(cdc_rx_buf, sizeof(cdc_rx_buf));
         if(cdc_rx_len > 0U)
         {
-            UART3_SendBuffer(cdc_rx_buf, cdc_rx_len);
+            UART3_TxPush(cdc_rx_buf, cdc_rx_len);
         }
 
         // UART3 → CDC: 将负载仪的应答原封不动回传至 USB CDC
@@ -274,7 +274,7 @@ int main(void)
                 current_ca = Current_ApplyEncoderDelta(current_ca, count_delta, gear_state);
                 TJCSendValue("XT_CC_Ctrl", (int)current_ca);
 
-                // 发送 101 功率指令到 UART3（恒流模式, V=0）
+                // 发送 101 功率指令到 UART2 负载仪（恒流模式, V=0）
                 if(load_meter.chip_id[0] != '\0')
                 {
                     current_ma = (uint32_t)current_ca * 10U;
@@ -284,7 +284,7 @@ int main(void)
                                               (unsigned long)current_ma);
                     if((cmd101_len > 0) && (cmd101_len < (int)sizeof(cmd101_buf)))
                     {
-                        UART3_SendBuffer((const uint8_t *)cmd101_buf, (uint16_t)cmd101_len);
+                        UART2_TxPush((const uint8_t *)cmd101_buf, (uint16_t)cmd101_len);
                     }
                 }
 

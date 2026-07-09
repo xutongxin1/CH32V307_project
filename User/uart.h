@@ -22,7 +22,11 @@
 #endif
 
 #ifndef UART3_RING_BUFFER_LEN
-#define UART3_RING_BUFFER_LEN     512U      /* 环形缓冲区总长度                    */
+#define UART3_RING_BUFFER_LEN     512U      /* RX 环形缓冲区总长度                 */
+#endif
+
+#ifndef UART3_TX_RING_BUFFER_LEN
+#define UART3_TX_RING_BUFFER_LEN  1024U     /* TX 环形缓冲区总长度                 */
 #endif
 
 /* ========================== UART2 参数配置（负载仪） ========================== */
@@ -31,7 +35,11 @@
 #endif
 
 #ifndef UART2_RING_BUFFER_LEN
-#define UART2_RING_BUFFER_LEN     512U      /* 环形缓冲区总长度                    */
+#define UART2_RING_BUFFER_LEN     512U      /* RX 环形缓冲区总长度                 */
+#endif
+
+#ifndef UART2_TX_RING_BUFFER_LEN
+#define UART2_TX_RING_BUFFER_LEN  1024U     /* TX 环形缓冲区总长度                 */
 #endif
 
 /* ========================== DMA 通道别名 ========================== */
@@ -56,21 +64,25 @@ extern UART6_DMA_CTRL_T s_uart6_dma_ctrl;
 
 void UART2_RxBufferPush(uint8_t data);
 void UART3_RxBufferPush(uint8_t data);
+uint8_t UART2_TxIsrPop(void);                 /* TXE ISR 从 TX 队列弹出一字节并发送  */
+uint8_t UART3_TxIsrPop(void);
 void UART6_RxBufferPush(const uint8_t *buffer, uint16_t len);
 void UART6_DmaRxRestartWithNextBuffer(uint16_t *rx_len, uint8_t *old_buffer);
 
 /* ========================== 公开 API ========================== */
 
-/* ---------- UART2（电子负载仪通信，RXNE 中断模式） ---------- */
+/* ---------- UART2（电子负载仪通信，RXNE + TXE 中断模式） ---------- */
 void     UART2_Init(uint32_t baudrate);
 void     UART2_SendBuffer(const uint8_t *data, uint16_t length);
+void     UART2_TxPush(const uint8_t *data, uint16_t length);  /* 非阻塞，入 TX 队列 */
 uint16_t UART2_RxAvailable(void);
 uint16_t UART2_Read(uint8_t *buffer, uint16_t length);
 uint8_t  UART2_ReadByte(void);
 
-/* ---------- UART3（负载仪指令下发，PB10=TX PB11=RX，RXNE 中断模式） ---------- */
+/* ---------- UART3（负载仪指令下发，PB10=TX PB11=RX，RXNE + TXE 中断模式） ---------- */
 void     UART3_Init(uint32_t baudrate);
 void     UART3_SendBuffer(const uint8_t *data, uint16_t length);
+void     UART3_TxPush(const uint8_t *data, uint16_t length);  /* 非阻塞，入 TX 队列 */
 uint16_t UART3_RxAvailable(void);
 uint16_t UART3_Read(uint8_t *buffer, uint16_t length);
 uint8_t  UART3_ReadByte(void);

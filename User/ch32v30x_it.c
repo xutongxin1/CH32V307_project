@@ -112,6 +112,11 @@ void USART2_IRQHandler(void)
         UART2_RxBufferPush((uint8_t)USART_ReceiveData(USART2));
     }
 
+    if(USART_GetITStatus(USART2, USART_IT_TXE) != RESET)
+    {
+        UART2_TxIsrPop();
+    }
+
     if(USART_GetFlagStatus(USART2, USART_FLAG_ORE) != RESET)
     {
         USART_ReceiveData(USART2);
@@ -132,6 +137,11 @@ void USART3_IRQHandler(void)
     if(USART_GetITStatus(USART3, USART_IT_RXNE) != RESET)
     {
         UART3_RxBufferPush((uint8_t)USART_ReceiveData(USART3));
+    }
+
+    if(USART_GetITStatus(USART3, USART_IT_TXE) != RESET)
+    {
+        UART3_TxIsrPop();
     }
 
     if(USART_GetFlagStatus(USART3, USART_FLAG_ORE) != RESET)

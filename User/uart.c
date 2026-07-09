@@ -13,30 +13,50 @@ typedef struct
     volatile uint16_t remain_count;   /* 待读取字节数 */
 } UART6_RING_BUFFER_T;
 
-/* UART3 环形缓冲区控制结构体 */
+/* UART3 RX 环形缓冲区控制结构体 */
 typedef struct
 {
     uint8_t buffer[UART3_RING_BUFFER_LEN];
     volatile uint16_t recv_pos;       /* 写入位置 */
     volatile uint16_t send_pos;       /* 读出位置 */
     volatile uint16_t remain_count;   /* 待读取字节数 */
-} UART3_RING_BUFFER_T;
+} UART3_RX_RING_BUFFER_T;
 
-/* UART2 环形缓冲区控制结构体 */
+/* UART3 TX 环形缓冲区控制结构体 */
+typedef struct
+{
+    uint8_t buffer[UART3_TX_RING_BUFFER_LEN];
+    volatile uint16_t recv_pos;       /* 写入位置 */
+    volatile uint16_t send_pos;       /* 读出位置 */
+    volatile uint16_t remain_count;   /* 待读取字节数 */
+} UART3_TX_RING_BUFFER_T;
+
+/* UART2 RX 环形缓冲区控制结构体 */
 typedef struct
 {
     uint8_t buffer[UART2_RING_BUFFER_LEN];
     volatile uint16_t recv_pos;       /* 写入位置 */
     volatile uint16_t send_pos;       /* 读出位置 */
     volatile uint16_t remain_count;   /* 待读取字节数 */
-} UART2_RING_BUFFER_T;
+} UART2_RX_RING_BUFFER_T;
+
+/* UART2 TX 环形缓冲区控制结构体 */
+typedef struct
+{
+    uint8_t buffer[UART2_TX_RING_BUFFER_LEN];
+    volatile uint16_t recv_pos;       /* 写入位置 */
+    volatile uint16_t send_pos;       /* 读出位置 */
+    volatile uint16_t remain_count;   /* 待读取字节数 */
+} UART2_TX_RING_BUFFER_T;
 
 /* ========================== 模块级全局变量 ========================== */
 
 static volatile uint8_t s_uart2_initialized = 0;
-static UART2_RING_BUFFER_T s_uart2_ring_buffer = {{0}, 0, 0, 0};
+static UART2_RX_RING_BUFFER_T s_uart2_rx_ring = {{0}, 0, 0, 0};
+static UART2_TX_RING_BUFFER_T s_uart2_tx_ring = {{0}, 0, 0, 0};
 static volatile uint8_t s_uart3_initialized = 0;
-static UART3_RING_BUFFER_T s_uart3_ring_buffer = {{0}, 0, 0, 0};
+static UART3_RX_RING_BUFFER_T s_uart3_rx_ring = {{0}, 0, 0, 0};
+static UART3_TX_RING_BUFFER_T s_uart3_tx_ring = {{0}, 0, 0, 0};
 UART6_DMA_CTRL_T s_uart6_dma_ctrl = {0};               /* 非 static：ch32v30x_it.c 中 IRQ Handler 访问 */
 static UART6_RING_BUFFER_T s_uart6_ring_buffer = {{0}, 0, 0, 0};
 
@@ -53,19 +73,19 @@ static UART6_RING_BUFFER_T s_uart6_ring_buffer = {{0}, 0, 0, 0};
  */
 void UART2_RxBufferPush(uint8_t data)
 {
-    if(s_uart2_ring_buffer.remain_count >= UART2_RING_BUFFER_LEN)
+    if(s_uart2_rx_ring.remain_count >= UART2_RING_BUFFER_LEN)
     {
         return;
     }
 
-    s_uart2_ring_buffer.buffer[s_uart2_ring_buffer.recv_pos] = data;
-    s_uart2_ring_buffer.recv_pos++;
-    if(s_uart2_ring_buffer.recv_pos >= UART2_RING_BUFFER_LEN)
+    s_uart2_rx_ring.buffer[s_uart2_rx_ring.recv_pos] = data;
+    s_uart2_rx_ring.recv_pos++;
+    if(s_uart2_rx_ring.recv_pos >= UART2_RING_BUFFER_LEN)
     {
-        s_uart2_ring_buffer.recv_pos = 0;
+        s_uart2_rx_ring.recv_pos = 0;
     }
 
-    s_uart2_ring_buffer.remain_count++;
+    s_uart2_rx_ring.remain_count++;
 }
 
 /*********************************************************************
@@ -78,15 +98,15 @@ void UART2_RxBufferPush(uint8_t data)
  */
 static uint8_t UART2_RxBufferPop(void)
 {
-    uint8_t data = s_uart2_ring_buffer.buffer[s_uart2_ring_buffer.send_pos];
+    uint8_t data = s_uart2_rx_ring.buffer[s_uart2_rx_ring.send_pos];
 
-    s_uart2_ring_buffer.send_pos++;
-    if(s_uart2_ring_buffer.send_pos >= UART2_RING_BUFFER_LEN)
+    s_uart2_rx_ring.send_pos++;
+    if(s_uart2_rx_ring.send_pos >= UART2_RING_BUFFER_LEN)
     {
-        s_uart2_ring_buffer.send_pos = 0;
+        s_uart2_rx_ring.send_pos = 0;
     }
 
-    s_uart2_ring_buffer.remain_count--;
+    s_uart2_rx_ring.remain_count--;
     return data;
 }
 
@@ -103,19 +123,19 @@ static uint8_t UART2_RxBufferPop(void)
  */
 void UART3_RxBufferPush(uint8_t data)
 {
-    if(s_uart3_ring_buffer.remain_count >= UART3_RING_BUFFER_LEN)
+    if(s_uart3_rx_ring.remain_count >= UART3_RING_BUFFER_LEN)
     {
         return;
     }
 
-    s_uart3_ring_buffer.buffer[s_uart3_ring_buffer.recv_pos] = data;
-    s_uart3_ring_buffer.recv_pos++;
-    if(s_uart3_ring_buffer.recv_pos >= UART3_RING_BUFFER_LEN)
+    s_uart3_rx_ring.buffer[s_uart3_rx_ring.recv_pos] = data;
+    s_uart3_rx_ring.recv_pos++;
+    if(s_uart3_rx_ring.recv_pos >= UART3_RING_BUFFER_LEN)
     {
-        s_uart3_ring_buffer.recv_pos = 0;
+        s_uart3_rx_ring.recv_pos = 0;
     }
 
-    s_uart3_ring_buffer.remain_count++;
+    s_uart3_rx_ring.remain_count++;
 }
 
 /*********************************************************************
@@ -128,16 +148,205 @@ void UART3_RxBufferPush(uint8_t data)
  */
 static uint8_t UART3_RxBufferPop(void)
 {
-    uint8_t data = s_uart3_ring_buffer.buffer[s_uart3_ring_buffer.send_pos];
+    uint8_t data = s_uart3_rx_ring.buffer[s_uart3_rx_ring.send_pos];
 
-    s_uart3_ring_buffer.send_pos++;
-    if(s_uart3_ring_buffer.send_pos >= UART3_RING_BUFFER_LEN)
+    s_uart3_rx_ring.send_pos++;
+    if(s_uart3_rx_ring.send_pos >= UART3_RING_BUFFER_LEN)
     {
-        s_uart3_ring_buffer.send_pos = 0;
+        s_uart3_rx_ring.send_pos = 0;
     }
 
-    s_uart3_ring_buffer.remain_count--;
+    s_uart3_rx_ring.remain_count--;
     return data;
+}
+
+/* ========================== UART2 TX 队列操作（中断驱动发送） ========================== */
+
+/*********************************************************************
+ * @fn      UART2_TxPush
+ *
+ * @brief   向 UART2 TX 环形队列推送数据（非阻塞）。
+ *           若队列之前为空，使能 TXE 中断启动发送。
+ *           空间不足时静默截断。
+ *
+ * @param   data - 源数据指针
+ * @param   len  - 数据长度
+ * @return  无
+ */
+void UART2_TxPush(const uint8_t *data, uint16_t len)
+{
+    uint16_t free_cnt;
+
+    if((data == 0) || (len == 0U))
+    {
+        return;
+    }
+
+    NVIC_DisableIRQ(USART2_IRQn);
+
+    free_cnt = UART2_TX_RING_BUFFER_LEN - s_uart2_tx_ring.remain_count;
+    if(len > free_cnt)
+    {
+        len = free_cnt;
+    }
+
+    if(len > 0U)
+    {
+        uint8_t was_empty = (s_uart2_tx_ring.remain_count == 0U) ? 1U : 0U;
+
+        /* 判断是否需要环形折返 */
+        if((UART2_TX_RING_BUFFER_LEN - s_uart2_tx_ring.recv_pos) >= len)
+        {
+            memcpy(&(s_uart2_tx_ring.buffer[s_uart2_tx_ring.recv_pos]), data, len);
+            s_uart2_tx_ring.recv_pos += len;
+            if(s_uart2_tx_ring.recv_pos >= UART2_TX_RING_BUFFER_LEN)
+            {
+                s_uart2_tx_ring.recv_pos = 0;
+            }
+        }
+        else
+        {
+            uint16_t tail = UART2_TX_RING_BUFFER_LEN - s_uart2_tx_ring.recv_pos;
+            uint16_t head = len - tail;
+            memcpy(&(s_uart2_tx_ring.buffer[s_uart2_tx_ring.recv_pos]), data, tail);
+            memcpy(s_uart2_tx_ring.buffer, &(data[tail]), head);
+            s_uart2_tx_ring.recv_pos = head;
+        }
+
+        s_uart2_tx_ring.remain_count += len;
+
+        /* 队列从空变非空 → 启动 TXE 中断发送 */
+        if(was_empty != 0U)
+        {
+            USART_ITConfig(USART2, USART_IT_TXE, ENABLE);
+        }
+    }
+
+    NVIC_EnableIRQ(USART2_IRQn);
+}
+
+/*********************************************************************
+ * @fn      UART2_TxIsrPop
+ *
+ * @brief   TXE ISR 调用：从 TX 队列弹出一字节写入 USART。
+ *           队列空时自动关闭 TXE 中断。
+ *
+ * @return  1 = 已发送一字节, 0 = 队列为空（TXE 已关闭）
+ */
+uint8_t UART2_TxIsrPop(void)
+{
+    if(s_uart2_tx_ring.remain_count == 0U)
+    {
+        USART_ITConfig(USART2, USART_IT_TXE, DISABLE);
+        return 0;
+    }
+
+    USART_SendData(USART2, s_uart2_tx_ring.buffer[s_uart2_tx_ring.send_pos]);
+    s_uart2_tx_ring.send_pos++;
+    if(s_uart2_tx_ring.send_pos >= UART2_TX_RING_BUFFER_LEN)
+    {
+        s_uart2_tx_ring.send_pos = 0;
+    }
+    s_uart2_tx_ring.remain_count--;
+
+    if(s_uart2_tx_ring.remain_count == 0U)
+    {
+        USART_ITConfig(USART2, USART_IT_TXE, DISABLE);
+    }
+
+    return 1;
+}
+
+/* ========================== UART3 TX 队列操作（中断驱动发送） ========================== */
+
+/*********************************************************************
+ * @fn      UART3_TxPush
+ *
+ * @brief   向 UART3 TX 环形队列推送数据（非阻塞）。
+ *
+ * @param   data - 源数据指针
+ * @param   len  - 数据长度
+ * @return  无
+ */
+void UART3_TxPush(const uint8_t *data, uint16_t len)
+{
+    uint16_t free_cnt;
+
+    if((data == 0) || (len == 0U))
+    {
+        return;
+    }
+
+    NVIC_DisableIRQ(USART3_IRQn);
+
+    free_cnt = UART3_TX_RING_BUFFER_LEN - s_uart3_tx_ring.remain_count;
+    if(len > free_cnt)
+    {
+        len = free_cnt;
+    }
+
+    if(len > 0U)
+    {
+        uint8_t was_empty = (s_uart3_tx_ring.remain_count == 0U) ? 1U : 0U;
+
+        if((UART3_TX_RING_BUFFER_LEN - s_uart3_tx_ring.recv_pos) >= len)
+        {
+            memcpy(&(s_uart3_tx_ring.buffer[s_uart3_tx_ring.recv_pos]), data, len);
+            s_uart3_tx_ring.recv_pos += len;
+            if(s_uart3_tx_ring.recv_pos >= UART3_TX_RING_BUFFER_LEN)
+            {
+                s_uart3_tx_ring.recv_pos = 0;
+            }
+        }
+        else
+        {
+            uint16_t tail = UART3_TX_RING_BUFFER_LEN - s_uart3_tx_ring.recv_pos;
+            uint16_t head = len - tail;
+            memcpy(&(s_uart3_tx_ring.buffer[s_uart3_tx_ring.recv_pos]), data, tail);
+            memcpy(s_uart3_tx_ring.buffer, &(data[tail]), head);
+            s_uart3_tx_ring.recv_pos = head;
+        }
+
+        s_uart3_tx_ring.remain_count += len;
+
+        if(was_empty != 0U)
+        {
+            USART_ITConfig(USART3, USART_IT_TXE, ENABLE);
+        }
+    }
+
+    NVIC_EnableIRQ(USART3_IRQn);
+}
+
+/*********************************************************************
+ * @fn      UART3_TxIsrPop
+ *
+ * @brief   TXE ISR 调用：从 TX 队列弹出一字节写入 USART。
+ *
+ * @return  1 = 已发送一字节, 0 = 队列为空（TXE 已关闭）
+ */
+uint8_t UART3_TxIsrPop(void)
+{
+    if(s_uart3_tx_ring.remain_count == 0U)
+    {
+        USART_ITConfig(USART3, USART_IT_TXE, DISABLE);
+        return 0;
+    }
+
+    USART_SendData(USART3, s_uart3_tx_ring.buffer[s_uart3_tx_ring.send_pos]);
+    s_uart3_tx_ring.send_pos++;
+    if(s_uart3_tx_ring.send_pos >= UART3_TX_RING_BUFFER_LEN)
+    {
+        s_uart3_tx_ring.send_pos = 0;
+    }
+    s_uart3_tx_ring.remain_count--;
+
+    if(s_uart3_tx_ring.remain_count == 0U)
+    {
+        USART_ITConfig(USART3, USART_IT_TXE, DISABLE);
+    }
+
+    return 1;
 }
 
 /* ========================== UART6 环形缓冲区操作 ========================== */
@@ -279,11 +488,15 @@ void UART2_Init(uint32_t baudrate)
     NVIC_Init(&NVIC_InitStructure);
 
     USART_ITConfig(USART2, USART_IT_RXNE, ENABLE);
+    /* TXE 中断由 TxPush 按需使能，此处不开启 */
     USART_Cmd(USART2, ENABLE);
 
-    s_uart2_ring_buffer.recv_pos = 0;
-    s_uart2_ring_buffer.send_pos = 0;
-    s_uart2_ring_buffer.remain_count = 0;
+    s_uart2_rx_ring.recv_pos = 0;
+    s_uart2_rx_ring.send_pos = 0;
+    s_uart2_rx_ring.remain_count = 0;
+    s_uart2_tx_ring.recv_pos = 0;
+    s_uart2_tx_ring.send_pos = 0;
+    s_uart2_tx_ring.remain_count = 0;
     s_uart2_initialized = 1;
 }
 
@@ -322,7 +535,7 @@ void UART2_SendBuffer(const uint8_t *data, uint16_t length)
  */
 uint16_t UART2_RxAvailable(void)
 {
-    return s_uart2_ring_buffer.remain_count;
+    return s_uart2_rx_ring.remain_count;
 }
 
 /*********************************************************************
@@ -339,10 +552,10 @@ uint16_t UART2_Read(uint8_t *buffer, uint16_t length)
 {
     uint16_t read_len = 0;
 
-    while((read_len < length) && (s_uart2_ring_buffer.remain_count > 0))
+    while((read_len < length) && (s_uart2_rx_ring.remain_count > 0))
     {
         NVIC_DisableIRQ(USART2_IRQn);
-        if(s_uart2_ring_buffer.remain_count > 0)
+        if(s_uart2_rx_ring.remain_count > 0)
         {
             buffer[read_len++] = UART2_RxBufferPop();
         }
@@ -364,7 +577,7 @@ uint8_t UART2_ReadByte(void)
     uint8_t data = 0;
 
     NVIC_DisableIRQ(USART2_IRQn);
-    if(s_uart2_ring_buffer.remain_count > 0)
+    if(s_uart2_rx_ring.remain_count > 0)
     {
         data = UART2_RxBufferPop();
     }
@@ -417,11 +630,15 @@ void UART3_Init(uint32_t baudrate)
     NVIC_Init(&NVIC_InitStructure);
 
     USART_ITConfig(USART3, USART_IT_RXNE, ENABLE);
+    /* TXE 中断由 TxPush 按需使能，此处不开启 */
     USART_Cmd(USART3, ENABLE);
 
-    s_uart3_ring_buffer.recv_pos = 0;
-    s_uart3_ring_buffer.send_pos = 0;
-    s_uart3_ring_buffer.remain_count = 0;
+    s_uart3_rx_ring.recv_pos = 0;
+    s_uart3_rx_ring.send_pos = 0;
+    s_uart3_rx_ring.remain_count = 0;
+    s_uart3_tx_ring.recv_pos = 0;
+    s_uart3_tx_ring.send_pos = 0;
+    s_uart3_tx_ring.remain_count = 0;
     s_uart3_initialized = 1;
 }
 
@@ -460,7 +677,7 @@ void UART3_SendBuffer(const uint8_t *data, uint16_t length)
  */
 uint16_t UART3_RxAvailable(void)
 {
-    return s_uart3_ring_buffer.remain_count;
+    return s_uart3_rx_ring.remain_count;
 }
 
 /*********************************************************************
@@ -477,10 +694,10 @@ uint16_t UART3_Read(uint8_t *buffer, uint16_t length)
 {
     uint16_t read_len = 0;
 
-    while((read_len < length) && (s_uart3_ring_buffer.remain_count > 0))
+    while((read_len < length) && (s_uart3_rx_ring.remain_count > 0))
     {
         NVIC_DisableIRQ(USART3_IRQn);
-        if(s_uart3_ring_buffer.remain_count > 0)
+        if(s_uart3_rx_ring.remain_count > 0)
         {
             buffer[read_len++] = UART3_RxBufferPop();
         }
@@ -502,7 +719,7 @@ uint8_t UART3_ReadByte(void)
     uint8_t data = 0;
 
     NVIC_DisableIRQ(USART3_IRQn);
-    if(s_uart3_ring_buffer.remain_count > 0)
+    if(s_uart3_rx_ring.remain_count > 0)
     {
         data = UART3_RxBufferPop();
     }
