@@ -23,6 +23,7 @@
 #include "main.h"
 #include "TJCScreen.h"
 #include "load_meter.h"
+#include "uart.h"
 #include "USB_Device/ch32v30x_usbfs_device.h"
 
 /* 全局类型定义 */
@@ -186,6 +187,10 @@ int main(void)
     LoadMeterData load_meter = {0};
     uint8_t cdc_rx_buf[DEF_USBD_FS_PACK_SIZE];
     uint16_t cdc_rx_len;
+    uint8_t uart3_rx_buf[DEF_USBD_FS_PACK_SIZE];
+    uint16_t uart3_rx_len;
+    uint8_t uart2_rx_buf[DEF_USBD_FS_PACK_SIZE];
+    uint16_t uart2_rx_len;
     char load_report[128];
     int load_report_len;
 	// USART_Printf_Init(115200);
@@ -199,6 +204,8 @@ int main(void)
 
     Encoder_TIM3_PB4PB5_Init();
     LoadMeter_Init();
+    UART3_Init(115200);
+    printf("UART3 init\r\n");
     USBFS_CDC_Init();
     printf("USB CDC init\r\n");
     last_count = Encoder_GetCount();
@@ -226,32 +233,49 @@ int main(void)
 	while(1)
     {
         
+        // CDC → UART3: 将 USB CDC 收到的数据（103/104 指令帧）转发至负载仪
         cdc_rx_len = USBFS_CDC_Read(cdc_rx_buf, sizeof(cdc_rx_buf));
         if(cdc_rx_len > 0U)
         {
-            USBFS_CDC_Write(cdc_rx_buf, cdc_rx_len);
+            UART3_SendBuffer(cdc_rx_buf, cdc_rx_len);
         }
 
-        if(LoadMeter_Poll(&load_meter) != 0U)
+        // UART3 → CDC: 将负载仪的应答原封不动回传至 USB CDC
+        uart3_rx_len = UART3_Read(uart3_rx_buf, sizeof(uart3_rx_buf));
+        if(uart3_rx_len > 0U)
         {
-            load_report_len = snprintf(load_report,
-                                       sizeof(load_report),
-                                       "load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
-                                       load_meter.chip_id,
-                                       load_meter.info,
-                                       (unsigned long)(load_meter.current_ma / 1000U),
-                                       (unsigned long)(load_meter.current_ma % 1000U),
-                                       (unsigned long)(load_meter.voltage_mv / 1000U),
-                                       (unsigned long)(load_meter.voltage_mv % 1000U),
-                                       (unsigned long)(load_meter.power_mw / 1000U),
-                                       (unsigned long)(load_meter.power_mw % 1000U));
-            if(load_report_len > 0)
+            USBFS_CDC_Write(uart3_rx_buf, uart3_rx_len);
+        }
+
+        // UART2 → CDC: 原始字节透传（包含 200、202 等全部指令帧）
+        uart2_rx_len = UART2_Read(uart2_rx_buf, sizeof(uart2_rx_buf));
+        if(uart2_rx_len > 0U)
+        {
+            USBFS_CDC_Write(uart2_rx_buf, uart2_rx_len);
+
+            // 同时喂入 LoadMeter 解析器（仅 202 帧会被解析为结构化数据）
+            if(LoadMeter_Feed(uart2_rx_buf, uart2_rx_len) != 0U)
             {
-                if(load_report_len >= (int)sizeof(load_report))
+                LoadMeter_GetLatest(&load_meter);
+                load_report_len = snprintf(load_report,
+                                           sizeof(load_report),
+                                           "load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
+                                           load_meter.chip_id,
+                                           load_meter.info,
+                                           (unsigned long)(load_meter.current_ma / 1000U),
+                                           (unsigned long)(load_meter.current_ma % 1000U),
+                                           (unsigned long)(load_meter.voltage_mv / 1000U),
+                                           (unsigned long)(load_meter.voltage_mv % 1000U),
+                                           (unsigned long)(load_meter.power_mw / 1000U),
+                                           (unsigned long)(load_meter.power_mw % 1000U));
+                if(load_report_len > 0)
                 {
-                    load_report_len = sizeof(load_report) - 1;
+                    if(load_report_len >= (int)sizeof(load_report))
+                    {
+                        load_report_len = sizeof(load_report) - 1;
+                    }
+                    USBFS_CDC_Write((const uint8_t *)load_report, (uint16_t)load_report_len);
                 }
-                USBFS_CDC_Write((const uint8_t *)load_report, (uint16_t)load_report_len);
             }
         }
 

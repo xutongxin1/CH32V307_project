@@ -1,7 +1,7 @@
 /********************************** (C) COPYRIGHT *******************************
 * 文件名     : load_meter.c
 * 描述       : 电子负载仪通信协议解析。
-*             通过 UART2 接收 <chip_id,202>{"I":"xxx","V":"xxx","info":"xxx"} 格式
+*             通过 UART2 接收 <chip_id,203>{"I":"xxx","V":"xxx","info":"xxx"} 格式
 *             的 JSON 状态上报，解析电流、电压、功率等信息供上位机展示。
 *             通信接口：UART2, 115200, 8N1。
 *******************************************************************************/
@@ -10,7 +10,7 @@
 #include <string.h>
 
 /* 电子负载仪状态上报命令码 */
-#define LOAD_METER_REPORT_STATUS_CMD    "202"
+#define LOAD_METER_REPORT_STATUS_CMD    "203"
 
 /* ========================== 帧解析器结构体 ========================== */
 
@@ -21,6 +21,7 @@ typedef struct
     uint16_t len;                           /* 当前帧长度                        */
     uint8_t receiving;                      /* 是否正在接收帧                    */
     uint8_t header_done;                    /* 帧头是否完整（收到 '>' 后置位）   */
+    int16_t brace_depth;                    /* JSON 花括号嵌套深度（'>'之后开始计数）*/
 } LoadMeterParser;
 
 /* ========================== 模块级全局变量 ========================== */
@@ -41,6 +42,7 @@ static void LoadMeter_ResetParser(void)
     s_load_meter_parser.len = 0;
     s_load_meter_parser.receiving = 0;
     s_load_meter_parser.header_done = 0;
+    s_load_meter_parser.brace_depth = 0;
 }
 
 /*********************************************************************
@@ -56,6 +58,7 @@ static void LoadMeter_StartFrame(void)
     s_load_meter_parser.len = 0;
     s_load_meter_parser.receiving = 1;
     s_load_meter_parser.header_done = 0;
+    s_load_meter_parser.brace_depth = 0;
     s_load_meter_parser.frame[s_load_meter_parser.len++] = '<';
     s_load_meter_parser.frame[s_load_meter_parser.len] = '\0';
 }
@@ -263,7 +266,7 @@ static void LoadMeter_ParseJsonString(const char *json, const char *key, char *d
  * @fn      LoadMeter_ParseFrame
  *
  * @brief   解析完整的负载仪上报帧。
- *           格式：<chip_id,202>{JSON}
+ *           格式：<chip_id,203>{JSON}
  *           解析 chip_id、电流、电压、info，并计算功率。
  *
  * @param   frame - 完整的帧字符串
@@ -338,7 +341,8 @@ static uint8_t LoadMeter_ParseFrame(const char *frame, LoadMeterData *data)
  * @fn      LoadMeter_ProcessByte
  *
  * @brief   处理单个接收字节。
- *           维护简单的帧接收状态机：检测 '<' 起始，收集到 '}' 结束。
+ *           维护帧接收状态机：检测 '<' 起始，通过花括号深度计数
+ *           判断 JSON 结尾（支持嵌套对象和数组），而非简单匹配单个 '}'。
  *
  * @param   byte - 当前接收的字节
  * @param   data - [出参] 若帧解析成功，存放解析结果
@@ -365,13 +369,27 @@ static uint8_t LoadMeter_ProcessByte(uint8_t byte, LoadMeterData *data)
     if(byte == '>')
     {
         s_load_meter_parser.header_done = 1;
+        s_load_meter_parser.brace_depth = 0;
+        return 0;
     }
 
-    /* 帧头完整且收到 '}'（JSON 结束符）→ 尝试解析 */
-    if((s_load_meter_parser.header_done != 0U) && (byte == '}'))
+    /* 帧头完整后，通过花括号深度计数检测 JSON 结尾 */
+    if(s_load_meter_parser.header_done != 0U)
     {
-        s_load_meter_parser.receiving = 0;
-        return LoadMeter_ParseFrame(s_load_meter_parser.frame, data);
+        if(byte == '{')
+        {
+            s_load_meter_parser.brace_depth++;
+        }
+        else if(byte == '}')
+        {
+            s_load_meter_parser.brace_depth--;
+            /* 深度归零 → 最外层 JSON 对象闭合，帧完整 */
+            if(s_load_meter_parser.brace_depth <= 0)
+            {
+                s_load_meter_parser.receiving = 0;
+                return LoadMeter_ParseFrame(s_load_meter_parser.frame, data);
+            }
+        }
     }
 
     return 0;
@@ -419,6 +437,41 @@ uint8_t LoadMeter_Poll(LoadMeterData *data)
     if((updated != 0U) && (data != 0))
     {
         *data = s_load_meter_latest;
+    }
+
+    return updated;
+}
+
+/*********************************************************************
+ * @fn      LoadMeter_Feed
+ *
+ * @brief   喂入原始字节流到帧解析器。
+ *           与 LoadMeter_Poll 的区别：不从 UART2 环形缓冲区读取，
+ *           而是直接处理调用者提供的字节数组。每解析到一个完整帧
+ *           就更新内部缓存。
+ *
+ * @param   data - 原始字节数组
+ * @param   len  - 字节数
+ * @return  1 = 本周期有新数据更新, 0 = 无新数据
+ */
+uint8_t LoadMeter_Feed(const uint8_t *data, uint16_t len)
+{
+    LoadMeterData parsed;
+    uint8_t updated = 0;
+    uint16_t i;
+
+    if(data == 0)
+    {
+        return 0;
+    }
+
+    for(i = 0; i < len; i++)
+    {
+        if(LoadMeter_ProcessByte(data[i], &parsed) != 0U)
+        {
+            s_load_meter_latest = parsed;
+            updated = 1;
+        }
     }
 
     return updated;

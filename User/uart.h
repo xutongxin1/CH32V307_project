@@ -16,6 +16,15 @@
 #define UART6_RING_BUFFER_LEN     1024U     /* 环形缓冲区总长度                    */
 #endif
 
+/* ========================== UART3 参数配置（负载仪下发指令） ========================== */
+#ifndef UART3_DEFAULT_BAUDRATE
+#define UART3_DEFAULT_BAUDRATE    115200U   /* 默认波特率                          */
+#endif
+
+#ifndef UART3_RING_BUFFER_LEN
+#define UART3_RING_BUFFER_LEN     512U      /* 环形缓冲区总长度                    */
+#endif
+
 /* ========================== UART2 参数配置（负载仪） ========================== */
 #ifndef UART2_DEFAULT_BAUDRATE
 #define UART2_DEFAULT_BAUDRATE    115200U   /* 默认波特率                          */
@@ -46,6 +55,7 @@ extern UART6_DMA_CTRL_T s_uart6_dma_ctrl;
 /* ========================== 内部函数声明（供 ch32v30x_it.c 使用） ========================== */
 
 void UART2_RxBufferPush(uint8_t data);
+void UART3_RxBufferPush(uint8_t data);
 void UART6_RxBufferPush(const uint8_t *buffer, uint16_t len);
 void UART6_DmaRxRestartWithNextBuffer(uint16_t *rx_len, uint8_t *old_buffer);
 
@@ -57,6 +67,13 @@ void     UART2_SendBuffer(const uint8_t *data, uint16_t length);
 uint16_t UART2_RxAvailable(void);
 uint16_t UART2_Read(uint8_t *buffer, uint16_t length);
 uint8_t  UART2_ReadByte(void);
+
+/* ---------- UART3（负载仪指令下发，PB10=TX PB11=RX，RXNE 中断模式） ---------- */
+void     UART3_Init(uint32_t baudrate);
+void     UART3_SendBuffer(const uint8_t *data, uint16_t length);
+uint16_t UART3_RxAvailable(void);
+uint16_t UART3_Read(uint8_t *buffer, uint16_t length);
+uint8_t  UART3_ReadByte(void);
 
 /* ---------- UART6（串口屏通信，IDLE 中断 + DMA 双缓冲模式） ---------- */
 void     UART6_Init(uint32_t baudrate);

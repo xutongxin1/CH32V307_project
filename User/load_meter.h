@@ -41,6 +41,7 @@ typedef struct
 
 void    LoadMeter_Init(void);                    /* 初始化模块（含 UART2 初始化）     */
 uint8_t LoadMeter_Poll(LoadMeterData *data);     /* 轮询处理，有完整帧时更新 data     */
+uint8_t LoadMeter_Feed(const uint8_t *data, uint16_t len); /* 喂入原始字节，有完整帧时更新内部缓存 */
 uint8_t LoadMeter_GetLatest(LoadMeterData *data);/* 获取最新缓存数据（不读取 UART）   */
 
 #endif

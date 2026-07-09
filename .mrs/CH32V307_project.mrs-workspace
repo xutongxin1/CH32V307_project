@@ -1,11 +1,12 @@
 {
 	"folders": [
 		{
+			"name": ".mrs",
 			"path": "."
 		},
 		{
-			"name": "CH32V307_project",
-			"path": "c:\\GitProject\\CH32V307_project"
+			"name": "CH32V303CBT",
+			"path": "../../CH32V303CBT"
 		}
 	],
 	"settings": {

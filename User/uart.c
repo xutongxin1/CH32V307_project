@@ -13,6 +13,15 @@ typedef struct
     volatile uint16_t remain_count;   /* 待读取字节数 */
 } UART6_RING_BUFFER_T;
 
+/* UART3 环形缓冲区控制结构体 */
+typedef struct
+{
+    uint8_t buffer[UART3_RING_BUFFER_LEN];
+    volatile uint16_t recv_pos;       /* 写入位置 */
+    volatile uint16_t send_pos;       /* 读出位置 */
+    volatile uint16_t remain_count;   /* 待读取字节数 */
+} UART3_RING_BUFFER_T;
+
 /* UART2 环形缓冲区控制结构体 */
 typedef struct
 {
@@ -26,6 +35,8 @@ typedef struct
 
 static volatile uint8_t s_uart2_initialized = 0;
 static UART2_RING_BUFFER_T s_uart2_ring_buffer = {{0}, 0, 0, 0};
+static volatile uint8_t s_uart3_initialized = 0;
+static UART3_RING_BUFFER_T s_uart3_ring_buffer = {{0}, 0, 0, 0};
 UART6_DMA_CTRL_T s_uart6_dma_ctrl = {0};               /* 非 static：ch32v30x_it.c 中 IRQ Handler 访问 */
 static UART6_RING_BUFFER_T s_uart6_ring_buffer = {{0}, 0, 0, 0};
 
@@ -76,6 +87,56 @@ static uint8_t UART2_RxBufferPop(void)
     }
 
     s_uart2_ring_buffer.remain_count--;
+    return data;
+}
+
+/* ========================== UART3 环形缓冲区操作 ========================== */
+
+/*********************************************************************
+ * @fn      UART3_RxBufferPush
+ *
+ * @brief   向 UART3 环形缓冲区推送一个字节。
+ *           缓冲区满时静默丢弃。
+ *
+ * @param   data - 要写入的字节
+ * @return  无
+ */
+void UART3_RxBufferPush(uint8_t data)
+{
+    if(s_uart3_ring_buffer.remain_count >= UART3_RING_BUFFER_LEN)
+    {
+        return;
+    }
+
+    s_uart3_ring_buffer.buffer[s_uart3_ring_buffer.recv_pos] = data;
+    s_uart3_ring_buffer.recv_pos++;
+    if(s_uart3_ring_buffer.recv_pos >= UART3_RING_BUFFER_LEN)
+    {
+        s_uart3_ring_buffer.recv_pos = 0;
+    }
+
+    s_uart3_ring_buffer.remain_count++;
+}
+
+/*********************************************************************
+ * @fn      UART3_RxBufferPop
+ *
+ * @brief   从 UART3 环形缓冲区弹出一个字节。
+ *           调用者需确保缓冲区非空（通过 UART3_RxAvailable 检查）。
+ *
+ * @return  弹出的字节
+ */
+static uint8_t UART3_RxBufferPop(void)
+{
+    uint8_t data = s_uart3_ring_buffer.buffer[s_uart3_ring_buffer.send_pos];
+
+    s_uart3_ring_buffer.send_pos++;
+    if(s_uart3_ring_buffer.send_pos >= UART3_RING_BUFFER_LEN)
+    {
+        s_uart3_ring_buffer.send_pos = 0;
+    }
+
+    s_uart3_ring_buffer.remain_count--;
     return data;
 }
 
@@ -308,6 +369,144 @@ uint8_t UART2_ReadByte(void)
         data = UART2_RxBufferPop();
     }
     NVIC_EnableIRQ(USART2_IRQn);
+
+    return data;
+}
+
+/* ========================== UART3 公开 API ========================== */
+
+/*********************************************************************
+ * @fn      UART3_Init
+ *
+ * @brief   初始化 UART3（负载仪指令下发）。
+ *           PB10=TX, PB11=RX, 使用 RXNE 中断逐字节接收。
+ *
+ * @param   baudrate - 波特率
+ * @return  无
+ */
+void UART3_Init(uint32_t baudrate)
+{
+    GPIO_InitTypeDef GPIO_InitStructure = {0};
+    USART_InitTypeDef USART_InitStructure = {0};
+    NVIC_InitTypeDef NVIC_InitStructure = {0};
+
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
+    RCC_APB1PeriphClockCmd(RCC_APB1Periph_USART3, ENABLE);
+
+    GPIO_InitStructure.GPIO_Pin = GPIO_Pin_10;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_AF_PP;
+    GPIO_Init(GPIOB, &GPIO_InitStructure);
+
+    GPIO_InitStructure.GPIO_Pin = GPIO_Pin_11;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
+    GPIO_Init(GPIOB, &GPIO_InitStructure);
+
+    USART_InitStructure.USART_BaudRate = baudrate;
+    USART_InitStructure.USART_WordLength = USART_WordLength_8b;
+    USART_InitStructure.USART_StopBits = USART_StopBits_1;
+    USART_InitStructure.USART_Parity = USART_Parity_No;
+    USART_InitStructure.USART_HardwareFlowControl = USART_HardwareFlowControl_None;
+    USART_InitStructure.USART_Mode = USART_Mode_Tx | USART_Mode_Rx;
+    USART_Init(USART3, &USART_InitStructure);
+
+    NVIC_InitStructure.NVIC_IRQChannel = USART3_IRQn;
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
+    NVIC_InitStructure.NVIC_IRQChannelSubPriority = 3;
+    NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
+    NVIC_Init(&NVIC_InitStructure);
+
+    USART_ITConfig(USART3, USART_IT_RXNE, ENABLE);
+    USART_Cmd(USART3, ENABLE);
+
+    s_uart3_ring_buffer.recv_pos = 0;
+    s_uart3_ring_buffer.send_pos = 0;
+    s_uart3_ring_buffer.remain_count = 0;
+    s_uart3_initialized = 1;
+}
+
+/*********************************************************************
+ * @fn      UART3_SendBuffer
+ *
+ * @brief   通过 UART3 阻塞发送数据块。
+ *           若未初始化则自动以默认波特率初始化。
+ *
+ * @param   data   - 要发送的数据指针
+ * @param   length - 数据长度
+ * @return  无
+ */
+void UART3_SendBuffer(const uint8_t *data, uint16_t length)
+{
+    if(s_uart3_initialized == 0)
+    {
+        UART3_Init(UART3_DEFAULT_BAUDRATE);
+    }
+
+    while(length--)
+    {
+        while(USART_GetFlagStatus(USART3, USART_FLAG_TXE) == RESET);
+        USART_SendData(USART3, *data++);
+    }
+
+    while(USART_GetFlagStatus(USART3, USART_FLAG_TC) == RESET);
+}
+
+/*********************************************************************
+ * @fn      UART3_RxAvailable
+ *
+ * @brief   查询 UART3 接收缓冲区中可读取的字节数。
+ *
+ * @return  可读取字节数
+ */
+uint16_t UART3_RxAvailable(void)
+{
+    return s_uart3_ring_buffer.remain_count;
+}
+
+/*********************************************************************
+ * @fn      UART3_Read
+ *
+ * @brief   从 UART3 环形缓冲区读取指定长度的数据。
+ *           实际读取量不超过可用数据量。
+ *
+ * @param   buffer - 目标缓冲区
+ * @param   length - 期望读取长度
+ * @return  实际读取的字节数
+ */
+uint16_t UART3_Read(uint8_t *buffer, uint16_t length)
+{
+    uint16_t read_len = 0;
+
+    while((read_len < length) && (s_uart3_ring_buffer.remain_count > 0))
+    {
+        NVIC_DisableIRQ(USART3_IRQn);
+        if(s_uart3_ring_buffer.remain_count > 0)
+        {
+            buffer[read_len++] = UART3_RxBufferPop();
+        }
+        NVIC_EnableIRQ(USART3_IRQn);
+    }
+
+    return read_len;
+}
+
+/*********************************************************************
+ * @fn      UART3_ReadByte
+ *
+ * @brief   从 UART3 环形缓冲区读取一个字节。
+ *
+ * @return  读取的字节（缓冲区空时返回 0）
+ */
+uint8_t UART3_ReadByte(void)
+{
+    uint8_t data = 0;
+
+    NVIC_DisableIRQ(USART3_IRQn);
+    if(s_uart3_ring_buffer.remain_count > 0)
+    {
+        data = UART3_RxBufferPop();
+    }
+    NVIC_EnableIRQ(USART3_IRQn);
 
     return data;
 }

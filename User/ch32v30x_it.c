@@ -26,6 +26,7 @@ void NMI_Handler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void HardFault_Handler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void TIM3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void USART2_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
+void USART3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void UART6_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void DMA2_Channel7_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
 void USBFS_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
@@ -114,6 +115,28 @@ void USART2_IRQHandler(void)
     if(USART_GetFlagStatus(USART2, USART_FLAG_ORE) != RESET)
     {
         USART_ReceiveData(USART2);
+    }
+}
+
+/*********************************************************************
+ * @fn      USART3_IRQHandler
+ *
+ * @brief   USART3 全局中断处理（负载仪指令下发）。
+ *           接收字节通过 RXNE 中断逐字节推入环形缓冲区，
+ *           同时清除 ORE 溢出标志位防止数据丢失。
+ *
+ * @return  无
+ */
+void USART3_IRQHandler(void)
+{
+    if(USART_GetITStatus(USART3, USART_IT_RXNE) != RESET)
+    {
+        UART3_RxBufferPush((uint8_t)USART_ReceiveData(USART3));
+    }
+
+    if(USART_GetFlagStatus(USART3, USART_FLAG_ORE) != RESET)
+    {
+        USART_ReceiveData(USART3);
     }
 }
 
