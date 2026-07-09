@@ -20,8 +20,7 @@ typedef struct
     char frame[LOAD_METER_FRAME_MAX_LEN];   /* 帧缓冲区                          */
     uint16_t len;                           /* 当前帧长度                        */
     uint8_t receiving;                      /* 是否正在接收帧                    */
-    uint8_t header_done;                    /* 帧头是否完整（收到 '>' 后置位）   */
-    int16_t brace_depth;                    /* JSON 花括号嵌套深度（'>'之后开始计数）*/
+    uint8_t prev_byte;                      /* 前一个字节（用于检测 \r\n）       */
 } LoadMeterParser;
 
 /* ========================== 模块级全局变量 ========================== */
@@ -41,8 +40,7 @@ static void LoadMeter_ResetParser(void)
 {
     s_load_meter_parser.len = 0;
     s_load_meter_parser.receiving = 0;
-    s_load_meter_parser.header_done = 0;
-    s_load_meter_parser.brace_depth = 0;
+    s_load_meter_parser.prev_byte = 0;
 }
 
 /*********************************************************************
@@ -57,8 +55,7 @@ static void LoadMeter_StartFrame(void)
 {
     s_load_meter_parser.len = 0;
     s_load_meter_parser.receiving = 1;
-    s_load_meter_parser.header_done = 0;
-    s_load_meter_parser.brace_depth = 0;
+    s_load_meter_parser.prev_byte = 0;
     s_load_meter_parser.frame[s_load_meter_parser.len++] = '<';
     s_load_meter_parser.frame[s_load_meter_parser.len] = '\0';
 }
@@ -280,13 +277,13 @@ static uint8_t LoadMeter_ParseFrame(const char *frame, LoadMeterData *data)
     const char *json;
     uint64_t power_mw;
 
-    /* 基本帧结构校验：<...> 包含 ,202 */
+    /* 基本帧结构校验：<...> 包含 ,203 */
     if((frame[0] != '<') || (comma == 0) || (header_end == 0) || (comma > header_end))
     {
         return 0;
     }
 
-    /* 校验命令码为 "202" */
+    /* 校验命令码为 "203" */
     if(((uint16_t)(header_end - comma - 1) != 3U) ||
        (strncmp(comma + 1, LOAD_METER_REPORT_STATUS_CMD, 3U) != 0))
     {
@@ -341,8 +338,8 @@ static uint8_t LoadMeter_ParseFrame(const char *frame, LoadMeterData *data)
  * @fn      LoadMeter_ProcessByte
  *
  * @brief   处理单个接收字节。
- *           维护帧接收状态机：检测 '<' 起始，通过花括号深度计数
- *           判断 JSON 结尾（支持嵌套对象和数组），而非简单匹配单个 '}'。
+ *           帧格式：<chip_id,cmd>{JSON}\r\n
+ *           状态机检测 '<' 起始，以 \r\n 作为帧结尾标记。
  *
  * @param   byte - 当前接收的字节
  * @param   data - [出参] 若帧解析成功，存放解析结果
@@ -361,37 +358,27 @@ static uint8_t LoadMeter_ProcessByte(uint8_t byte, LoadMeterData *data)
         return 0;
     }
 
+    /* \r\n 结尾 → 帧完整，去掉尾部的 \r 后解析 */
+    if((byte == '\n') && (s_load_meter_parser.prev_byte == '\r'))
+    {
+        s_load_meter_parser.receiving = 0;
+        /* 去掉帧尾的 \r（已在 buffer 中），以 '\0' 替代 */
+        if((s_load_meter_parser.len > 0U) &&
+           (s_load_meter_parser.frame[s_load_meter_parser.len - 1U] == '\r'))
+        {
+            s_load_meter_parser.len--;
+            s_load_meter_parser.frame[s_load_meter_parser.len] = '\0';
+        }
+        return LoadMeter_ParseFrame(s_load_meter_parser.frame, data);
+    }
+
+    /* 非帧尾：追加到缓冲区 */
     if(LoadMeter_AppendByte(byte) == 0U)
     {
         return 0;
     }
 
-    if(byte == '>')
-    {
-        s_load_meter_parser.header_done = 1;
-        s_load_meter_parser.brace_depth = 0;
-        return 0;
-    }
-
-    /* 帧头完整后，通过花括号深度计数检测 JSON 结尾 */
-    if(s_load_meter_parser.header_done != 0U)
-    {
-        if(byte == '{')
-        {
-            s_load_meter_parser.brace_depth++;
-        }
-        else if(byte == '}')
-        {
-            s_load_meter_parser.brace_depth--;
-            /* 深度归零 → 最外层 JSON 对象闭合，帧完整 */
-            if(s_load_meter_parser.brace_depth <= 0)
-            {
-                s_load_meter_parser.receiving = 0;
-                return LoadMeter_ParseFrame(s_load_meter_parser.frame, data);
-            }
-        }
-    }
-
+    s_load_meter_parser.prev_byte = byte;
     return 0;
 }
 

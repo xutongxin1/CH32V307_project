@@ -191,8 +191,6 @@ int main(void)
     uint16_t uart3_rx_len;
     uint8_t uart2_rx_buf[DEF_USBD_FS_PACK_SIZE];
     uint16_t uart2_rx_len;
-    char load_report[128];
-    int load_report_len;
 	// USART_Printf_Init(115200);
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
@@ -251,31 +249,17 @@ int main(void)
         uart2_rx_len = UART2_Read(uart2_rx_buf, sizeof(uart2_rx_buf));
         if(uart2_rx_len > 0U)
         {
+            printf("UART2[%u]: %.*s\r\n", uart2_rx_len, uart2_rx_len, uart2_rx_buf);
             USBFS_CDC_Write(uart2_rx_buf, uart2_rx_len);
 
-            // 同时喂入 LoadMeter 解析器（仅 202 帧会被解析为结构化数据）
+            // 同时喂入 LoadMeter 解析器（仅 203 帧会被解析为结构化数据）
             if(LoadMeter_Feed(uart2_rx_buf, uart2_rx_len) != 0U)
             {
                 LoadMeter_GetLatest(&load_meter);
-                load_report_len = snprintf(load_report,
-                                           sizeof(load_report),
-                                           "load[%s] info=%s I=%lu.%03luA V=%lu.%03luV P=%lu.%03luW\r\n",
-                                           load_meter.chip_id,
-                                           load_meter.info,
-                                           (unsigned long)(load_meter.current_ma / 1000U),
-                                           (unsigned long)(load_meter.current_ma % 1000U),
-                                           (unsigned long)(load_meter.voltage_mv / 1000U),
-                                           (unsigned long)(load_meter.voltage_mv % 1000U),
-                                           (unsigned long)(load_meter.power_mw / 1000U),
-                                           (unsigned long)(load_meter.power_mw % 1000U));
-                if(load_report_len > 0)
-                {
-                    if(load_report_len >= (int)sizeof(load_report))
-                    {
-                        load_report_len = sizeof(load_report) - 1;
-                    }
-                    USBFS_CDC_Write((const uint8_t *)load_report, (uint16_t)load_report_len);
-                }
+                // 发送到 TJC 屏幕（单位：mA, mV, mW）
+                TJCSendValue("XT_CC_I", (int)load_meter.current_ma);
+                TJCSendValue("XT_CC_U", (int)load_meter.voltage_mv);
+                TJCSendValue("XT_CC_P", (int)load_meter.power_mw);
             }
         }
 

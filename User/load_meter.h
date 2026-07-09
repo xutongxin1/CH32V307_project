@@ -13,7 +13,7 @@
 #endif
 
 #ifndef LOAD_METER_FRAME_MAX_LEN
-#define LOAD_METER_FRAME_MAX_LEN      160U      /* 帧缓冲区最大长度                  */
+#define LOAD_METER_FRAME_MAX_LEN      384U      /* 帧缓冲区最大长度（含嵌套JSON）   */
 #endif
 
 #ifndef LOAD_METER_CHIP_ID_MAX_LEN
