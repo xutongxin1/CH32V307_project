@@ -193,6 +193,10 @@ int main(void)
     uint16_t uart2_rx_len;
     char cmd101_buf[128];
     uint32_t current_ma;
+    /* CDC 101 帧解析器状态（处理分片到达） */
+    char cdc_frame_buf[256];
+    uint16_t cdc_frame_len;
+    uint8_t cdc_frame_prev;
 	// USART_Printf_Init(115200);
 	NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);
 	SystemCoreClockUpdate();
@@ -233,11 +237,78 @@ int main(void)
 	while(1)
     {
         
-        // CDC → UART3: 将 USB CDC 收到的数据（103/104 指令帧）非阻塞转发
+        // CDC → UART3: 非阻塞转发，同时解析 101 帧更新本地电流设定
         cdc_rx_len = USBFS_CDC_Read(cdc_rx_buf, sizeof(cdc_rx_buf));
         if(cdc_rx_len > 0U)
         {
+            uint16_t i;
             UART3_TxPush(cdc_rx_buf, cdc_rx_len);
+
+            /* 将 CDC 数据喂入本地帧解析器，检测 101 指令 */
+            for(i = 0; i < cdc_rx_len; i++)
+            {
+                uint8_t b = cdc_rx_buf[i];
+
+                if(b == '<')
+                {
+                    cdc_frame_len = 0;
+                    cdc_frame_buf[cdc_frame_len++] = (char)b;
+                    cdc_frame_prev = b;
+                }
+                else if((cdc_frame_len > 0U) && (cdc_frame_len < sizeof(cdc_frame_buf) - 1U))
+                {
+                    /* \r\n 结尾 → 帧完整 */
+                    if((b == '\n') && (cdc_frame_prev == '\r'))
+                    {
+                        cdc_frame_buf[cdc_frame_len - 1U] = '\0';  /* 去掉尾部 \r */
+                        cdc_frame_len = 0;
+
+                        /* 检查是否为 101 功率指令 */
+                        if(strstr(cdc_frame_buf, ",101>") != 0)
+                        {
+                            const char *i_key = strstr(cdc_frame_buf, "\"I\":\"");
+                            if(i_key != 0)
+                            {
+                                uint32_t new_i_ma = 0;
+                                const char *val = i_key + 5;  /* 跳过 "I":" */
+                                while((*val >= '0') && (*val <= '9'))
+                                {
+                                    new_i_ma = (new_i_ma * 10U) + (uint32_t)(*val - '0');
+                                    val++;
+                                }
+                                if(new_i_ma > 0U)
+                                {
+                                    /* I 单位 mA → current_ca 单位 0.01A */
+                                    current_ca = (new_i_ma + 5U) / 10U;
+                                    if(current_ca > CURRENT_MAX_CA)
+                                    {
+                                        current_ca = CURRENT_MAX_CA;
+                                    }
+                                    TJCSendValue("XT_CC_Ctrl", (int)current_ca);
+                                    printf("CDC101: Iset=%lu.%02luA\r\n",
+                                           (unsigned long)(current_ca / 100U),
+                                           (unsigned long)(current_ca % 100U));
+                                }
+                            }
+                        }
+                    }
+                    else if(b != '\r')
+                    {
+                        cdc_frame_buf[cdc_frame_len++] = (char)b;
+                        cdc_frame_prev = b;
+                    }
+                    else
+                    {
+                        cdc_frame_buf[cdc_frame_len++] = (char)b;
+                        cdc_frame_prev = b;
+                    }
+                }
+                else
+                {
+                    /* 缓冲区满或未在接收状态，丢弃并等待下一个 '<' */
+                    cdc_frame_len = 0;
+                }
+            }
         }
 
         // UART3 → CDC: 将负载仪的应答原封不动回传至 USB CDC
@@ -261,7 +332,7 @@ int main(void)
                 // 发送到 TJC 屏幕（单位：mA, mV, mW）
                 TJCSendValue("XT_CC_I", (int)load_meter.current_ma);
                 TJCSendValue("XT_CC_U", (int)load_meter.voltage_mv);
-                TJCSendValue("XT_CC_P", (int)load_meter.power_mw);
+                TJCSendValue("XT_CC_P", (int)((load_meter.power_mw + 5U) / 10U));
             }
         }
 
